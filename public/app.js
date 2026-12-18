@@ -59,13 +59,13 @@ function formulario({ titulo, texto, campos, boton, mal, alEnviar }) {
   });
 }
 const campo = (txt, at, nota) => h('label', { class: 'campo' }, txt, h('input', { type: 'text', autocomplete: 'off', ...at }), nota && h('small', {}, nota));
-// Teléfono que se va acomodando solo: (829) 340-8040
+// Cualquier teléfono se va acomodando mientras se escribe: (000) 000-0000
 function campoTel(txt, at, poner) {
   return campo(txt, { inputMode: 'tel', ...at, value: telefono(at.value), oninput: (e) => {
     const i = e.target; const v = i.value;
     if (!/^delete/.test(e.inputType || '') && i.selectionStart === v.length && /^[\d\s().-]+$/.test(v)) {
       let d = v.replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1);
-      if (d.length <= 10) i.value = d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d.length > 3 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : d;
+      if (d.length <= 10) i.value = d.length > 5 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d.length > 2 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : d;
     }
     poner?.(i.value);
   }, onblur: (e) => { const v = telefono(e.target.value); if (v !== e.target.value) { e.target.value = v; poner?.(v); } } });
@@ -340,7 +340,7 @@ function verArticulos() {
 function verClientes() {
   let q = ''; const reg = h('div', { class: 'reg' });
   const editar = (c) => formulario({ titulo: c ? 'Cambiar cliente' : 'Agregar cliente', boton: 'Guardar cliente',
-    campos: [campo('Nombre o empresa', { name: 'nombre', value: c?.nombre || '', required: true, maxLength: 120 }), campoTel('Teléfono', { name: 'telefono', value: c?.telefono || '', maxLength: 40, placeholder: '(829) 000-0000' }), h('div', { class: 'dos' }, campo('RNC o cédula', { name: 'rnc', value: c?.rnc || '', maxLength: 30 }), campo('Correo', { name: 'correo', value: c?.correo || '', maxLength: 100, inputMode: 'email' })), campo('Dirección', { name: 'direccion', value: c?.direccion || '', maxLength: 200 }),
+    campos: [campo('Nombre o empresa', { name: 'nombre', value: c?.nombre || '', required: true, maxLength: 120 }), campoTel('Teléfono', { name: 'telefono', value: c?.telefono || '', maxLength: 40, placeholder: '(000) 000-0000' }), h('div', { class: 'dos' }, campo('RNC o cédula', { name: 'rnc', value: c?.rnc || '', maxLength: 30 }), campo('Correo', { name: 'correo', value: c?.correo || '', maxLength: 100, inputMode: 'email' })), campo('Dirección', { name: 'direccion', value: c?.direccion || '', maxLength: 200 }),
       c && h('div', { class: 'linea', style: 'gap:22px' }, [['factura', 'Ver sus facturas'], ['cotizacion', 'Ver sus cotizaciones']].map(([t, x]) => h('button', { type: 'button', class: 'texto', onclick: () => { Object.assign(FILTROS[t], { q: c.nombre, negocio: '', estado: '' }); ir(DOC[t].lista); } }, x)),
         h('button', { type: 'button', class: 'texto mal', onclick: (e) => intentar(async () => { await api('DELETE', `cliente/${c.id}`); G.clientes = G.clientes.filter((x) => x !== c); e.target.closest('dialog').close(); pintar(); avisar('Cliente borrado'); }, e.target) }, 'Borrar cliente'))],
     alEnviar: async (x) => { const r = await api(c ? 'PUT' : 'POST', c ? `cliente/${c.id}` : 'cliente', Object.fromEntries(['nombre', 'telefono', 'rnc', 'correo', 'direccion'].map((k) => [k, x[k].value]))); if (c) Object.assign(c, r); else G.clientes.push(r); G.clientes.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); pintar(); avisar('Cliente guardado'); } });
@@ -419,7 +419,7 @@ function editarNegocio(orig) {
   const guardar = (e) => intentar(async () => { if (!orig) falta = true; await subir(); avisar('Guardado'); ir('#/negocios'); }, e.currentTarget);
   const taller = h('main', { class: 'taller' }, h('div', { class: 'lado' }, h('div', { class: 'linea entre' }, h('h1', {}, gen ? 'Diseño general' : orig ? orig.nombre : 'Agregar negocio'), h('a', { class: 'b chico', href: '#/negocios' }, 'Salir')),
     !gen && h('section', { class: 'hoja-c pila' }, h('h2', {}, 'Datos'), h('div', { class: 'logo-c' }, marcoL, h('div', {}, h('button', { type: 'button', class: 'b', onclick: () => arch.click() }, 'Subir logo'), ' ', bQ, arch)),
-      cd('nombre', 'Nombre', { maxLength: 80 }), cd('lema', 'Lema o a qué se dedica', { maxLength: 120 }), h('div', { class: 'dos' }, campoTel('Teléfonos', { value: n.telefono || '', maxLength: 80, placeholder: '(829) 000-0000' }, (v) => { n.telefono = v; cambio(); }), cd('rnc', 'RNC o cédula', { maxLength: 30 })), cd('direccion', 'Dirección', { maxLength: 200 }), h('div', { class: 'dos' }, cd('correo', 'Correo', { inputMode: 'email' }), cd('redes', 'Redes', { maxLength: 120, placeholder: '@negocio' })),
+      cd('nombre', 'Nombre', { maxLength: 80 }), cd('lema', 'Lema o a qué se dedica', { maxLength: 120 }), h('div', { class: 'dos' }, campoTel('Teléfonos', { value: n.telefono || '', maxLength: 80, placeholder: '(000) 000-0000' }, (v) => { n.telefono = v; cambio(); }), cd('rnc', 'RNC o cédula', { maxLength: 30 })), cd('direccion', 'Dirección', { maxLength: 200 }), h('div', { class: 'dos' }, cd('correo', 'Correo', { inputMode: 'email' }), cd('redes', 'Redes', { maxLength: 120, placeholder: '@negocio' })),
       area('Forma de pago', { value: n.pago || '', maxLength: 600, placeholder: 'Banco, tipo y número de cuenta, a nombre de quién', oninput: (e) => { n.pago = e.target.value; cambio(); } }, 'Sale en la factura para que el cliente sepa dónde pagar.')),
     h('section', { class: 'hoja-c pila' }, !gen && h('h2', {}, 'Diseño'), !gen && casilla('Usar el diseño general', !n.diseno, (v) => { n.diseno = v ? null : copia(orig?.diseno || G.diseno); ponD(); cambio(); }), cajaD),
     orig && !gen && h('div', {}, h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Quitar ${orig.nombre}`, texto: 'Deja de salir al crear facturas. Si ya tiene facturas, se conservan y lo puedes recuperar.', boton: 'Quitar negocio', mal: true, alEnviar: async () => { clearTimeout(relojN); falta = false; await api('DELETE', `negocio/${orig.id}`); G = await api('GET', 'datos'); ir('#/negocios'); } }) }, 'Quitar negocio'))),
