@@ -50,6 +50,9 @@ test('la hoja: nada se sale del papel, en todos los diseños y con facturas larg
     const de = `${modelo} ${logo} ${tabla} ${n}`; const todo = d.paginas.flat().filter((e) => e.t === 'txt').map((e) => e.v);
     if (n === 90) assert.ok(d.paginas.length > 2, de);
     for (let i = 1; i < n; i++) if (i % 5) assert.equal(todo.filter((v) => v === `Artículo ${i}`).length, 1, `${de} línea ${i}`);
+    const sellos = d.paginas.flat().filter((e) => e.t === 'sello'); assert.equal(sellos.length, 0, 'la anulada no lleva sello');
+    const g = Hoja.armar({ ...f, anulada: false, hoy: '2026-12-18' }, { nombre: 'Negocio', pago: n === 12 ? largo : '' }, { modelo, logo, tabla, ver: { firma: n === 25 } }, medir); const z = g.paginas.flat().filter((e) => e.t === 'sello'); assert.equal(z.length, 1, de);
+    const m2 = (z[0].h + z[0].w * 0.125) / 2; assert.ok(z[0].cx - z[0].w / 2 >= 39 && z[0].cx + z[0].w / 2 <= 573 && z[0].cy - m2 > 38 && z[0].cy + m2 < 742, `${de} sello ${JSON.stringify(z[0])}`);
     for (const e of d.paginas.flat()) {
       if (e.t === 'txt' && !e.rot) { const w = medir(e.v, e.s, e.b); const x = e.a === 'f' ? e.x - w : e.a === 'm' ? e.x - w / 2 : e.x; assert.ok(x >= 39 && x + w <= 573.5 && e.y <= 753 && e.y > 40, `${de}: ${e.v} x=${x} w=${w} y=${e.y}`); }
       if (e.t === 'rect') assert.ok(e.y + e.h <= 753 && e.h >= 0, de);
@@ -123,4 +126,17 @@ test('teléfonos con el formato (829) 340-8040', () => {
   for (const x of ['8293408040', '829-340-8040', '829 340 8040', '1 829 340 8040', '+1 (829) 340-8040', '(829) 340-8040', '829.340.8040']) assert.equal(Hoja.telefono(x), '(829) 340-8040', x);
   assert.equal(Hoja.telefono('8095550199 / 829-555-0123 ext. 4'), '(809) 555-0199 / (829) 555-0123 ext. 4');
   for (const x of ['340-8040', '+34 612345678', '', '82934080401234']) assert.equal(Hoja.telefono(x), x, x);
+});
+
+test('sellos según el estado', () => {
+  const medir = (t, tam) => t.length * tam * 0.55; const sello = (x, dis) => { const e = Hoja.armar({ numero: 1, fecha: '2026-12-18', hoy: '2026-12-18', cliente: { nombre: 'Ana' }, lineas: [{ nombre: 'A', cant: 1, precio: 10000 }], ...x }, { nombre: 'N' }, dis, medir).paginas.flat().find((z) => z.t === 'sello'); return e && [e.l1, e.l2]; };
+  assert.deepEqual(sello({ tipo: 'cotizacion', vence: '2027-01-02' }), ['COTIZACIÓN', 'Válida hasta el 02/01/2027']); assert.deepEqual(sello({ tipo: 'cotizacion', vence: '2026-12-17' }), ['COTIZACIÓN VENCIDA', 'Venció el 17/12/2026']);
+  assert.deepEqual(sello({ abono: 10000, pagada: '2026-12-18', vence: '2026-01-01' }), ['PAGADO', '18/12/2026']); assert.deepEqual(sello({ abono: 2500 }), ['ABONADA', 'Falta RD$75.00']); assert.equal(sello({})[0], 'PENDIENTE'); assert.equal(sello({ vence: '2026-12-01' })[0], 'VENCIDA');
+  assert.equal(sello({ anulada: true }), undefined); assert.equal(sello({}, { ver: { sello: false } }), undefined);
+});
+test('pasar una factura a cotización y fecha de pago', (t) => {
+  const { F } = nuevo(t); const a = F.crearFactura(base()); const tok = F.enlace(a.id).token; const c = F.aCotizacion(a.id);
+  assert.deepEqual([c.tipo, c.numero, c.token, c.estado, c.vence], ['cotizacion', 1, tok, 'abierta', '2027-01-02']); assert.deepEqual(F.datos().siguiente, { factura: 1, cotizacion: 2 }); assert.equal(F.publica(tok).factura.tipo, 'cotizacion');
+  const b = F.crearFactura(base({ origen: a.id })); assert.equal(b.numero, 1); assert.throws(() => F.aCotizacion(b.id), /salió de una cotización/);
+  const p = F.abonar(b.id, { abono: b.total, cambiada: b.cambiada }); assert.match(p.pagada, /^\d{4}-\d\d-\d\d$/); assert.equal(F.abonar(b.id, { abono: 0, cambiada: p.cambiada }).pagada, '');
 });

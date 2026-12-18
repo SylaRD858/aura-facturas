@@ -35,6 +35,7 @@ async function intentar(fn, boton) {
 }
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const masDias = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const aCentavos = (s) => Math.round((parseFloat(String(s).replace(/[^\d.]/g, '')) || 0) * 100);
 const deCentavos = (c) => (c ? (c % 100 ? (c / 100).toFixed(2) : String(c / 100)) : '');
 const negocioDe = (id) => G.negocios.find((n) => n.id === id);
@@ -165,8 +166,9 @@ const DOC = {
   cotizacion: { nombre: 'Cotización', varias: 'Cotizaciones', una: 'cotización', uno: 'cotizaciones', lista: '#/cotizaciones', nueva: '#/cotizar', estados: [['', 'Todas'], ['abiertas', 'Abiertas'], ['facturadas', 'Facturadas'], ['anuladas', 'Anuladas']] },
 };
 const FILTROS = { factura: { q: '', negocio: '', estado: '' }, cotizacion: { q: '', negocio: '', estado: '' } };
+const seVe = (f) => (f.vence && f.vence < hoy() && ['abierta', 'pendiente', 'abonada'].includes(f.estado) ? 'vencida' : f.estado);
 const hora = (t) => { const d = new Date(t); return `${d.toLocaleDateString('es-DO', { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit' })}`; };
-const MARCA = { abierta: 'Abierta', facturada: 'Facturada', pendiente: 'Pendiente', abonada: 'Abonada', pagada: 'Pagada', anulada: 'Anulada' };
+const MARCA = { vencida: 'Vencida', abierta: 'Abierta', facturada: 'Facturada', pendiente: 'Pendiente', abonada: 'Abonada', pagada: 'Pagada', anulada: 'Anulada' };
 async function verLista(tipo) {
   const T = DOC[tipo]; const filtro = FILTROS[tipo]; const sin = h('div');
   const reg = h('div', { class: 'reg' }); const res = h('p', { class: 'suave', 'aria-live': 'polite' }); const mas = h('button', { class: 'b', hidden: true, onclick: () => cargar(true) }, 'Ver más'); let n = 0; let vez = 0;
@@ -177,7 +179,7 @@ async function verLista(tipo) {
       h('button', { class: 'x', title: 'Descartar', 'aria-label': 'Descartar', onclick: () => formulario({ titulo: `¿Descartar esta ${T.una} sin terminar?`, texto: 'Se borra lo que escribiste.', boton: 'Descartar', mal: true, alEnviar: async () => { await api('DELETE', `borrador/${x.ref}`); cargar(); } }) }, '×')))))] : []));
     const filas = r.facturas.map((f) => h('a', { class: 'f', href: `#/factura/${f.id}` }, h('span', { class: 'n cifra' }, numero(f.numero)),
       h('span', { class: 'q' }, h('b', {}, f.cliente || f.primero), h('span', { class: 'sub' }, `${negocioDe(f.negocio)?.nombre || ''}${f.cliente ? `, ${f.primero}` : ''}`)),
-      h('span', { class: 'fe cifra' }, fecha(f.fecha)), h('span', { class: 't cifra' }, dinero(f.total)), h('span', { class: 'e' }, h('span', { class: `m ${f.estado}` }, MARCA[f.estado]))));
+      h('span', { class: 'fe cifra' }, fecha(f.fecha)), h('span', { class: 't cifra' }, dinero(f.total)), h('span', { class: 'e' }, h('span', { class: `m ${seVe(f)}` }, MARCA[seVe(f)]))));
     const algo = filtro.q || filtro.negocio || filtro.estado;
     if (!seguir) reg.replaceChildren(...(filas.length ? filas : [h('div', { class: 'vacio' }, h('h2', {}, algo ? `Ninguna ${T.una} coincide` : `Todavía no hay ${T.uno}`), h('p', { class: 'suave' }, algo ? 'Prueba con otro nombre, número o filtro.' : 'Completa los datos de tus negocios y haz la primera.'), !algo && h('div', { class: 'linea' }, h('a', { class: 'b', href: '#/negocios' }, 'Completar negocios'), CREAR()))]));
     else reg.append(...filas);
@@ -191,6 +193,7 @@ async function verLista(tipo) {
   await cargar();
 }
 
+const VALIDEZ = 15; // días que vale una cotización si no se cambia la fecha
 const azar = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
 async function editor(f, { tipo, copiaDe, ref } = {}) {
   if (!activos().length) { marco(tipo, h('main', { class: 'pag estrecha' }, h('div', { class: 'reg vacio' }, h('h2', {}, 'Primero agrega un negocio'), h('a', { class: 'b p', href: '#/negocio/nuevo' }, 'Agregar negocio')))); return; }
@@ -203,14 +206,16 @@ async function editor(f, { tipo, copiaDe, ref } = {}) {
       const o = await api('GET', `factura/${copiaDe}`); Object.assign(f, { cliente: o.cliente, lineas: o.lineas, descuento: o.descuento, itbis: o.itbis, nota: o.nota }); if (activos().some((n) => n.id === o.negocio)) f.negocio = o.negocio;
       if (o.tipo === 'cotizacion' && tipo === 'factura') { f.origen = o.id; f.origenNumero = o.numero; }
     }
+    if (f.tipo === 'cotizacion' && !ref) f.vence = masDias(f.fecha, VALIDEZ);
     f.cliente ||= {}; if (!f.lineas.length) f.lineas.push(vacia()); if (!activos().some((n) => n.id === f.negocio)) f.negocio = activos()[0].id;
   }
-  tipo = f.tipo; const T = DOC[tipo]; const num = nueva ? G.siguiente[tipo] : f.numero; const seGuardo = h('span', { class: 'suave guardo', 'aria-live': 'polite' }, ref ? 'Guardada sin terminar' : '');
+  tipo = f.tipo; const T = DOC[tipo]; const num = nueva ? G.siguiente[tipo] : f.numero;
+  const cambiarTipo = (v) => { if (v === f.tipo) return; f.tipo = v; if (v === 'cotizacion') { f.abono = 0; f.vence ||= masDias(f.fecha, VALIDEZ); } else f.vence = ''; anotar(); intentar(async () => { await subir(); alSalir = null; if (location.hash.startsWith('#/borrador/')) await editor(null, { ref: f.ref }); else await editor(null, { tipo: v }); }); }; const seGuardo = h('span', { class: 'suave guardo', 'aria-live': 'polite' }, ref ? 'Guardada sin terminar' : '');
   // Guardado automático de lo que se está escribiendo: primero en este equipo y enseguida en el servidor.
   let falta = false; let cerrado = false; let relojB; let enCurso = Promise.resolve();
   const subir = () => { clearTimeout(relojB); enCurso = enCurso.then(async () => {
     if (!falta || cerrado) return; falta = false;
-    try { const r = await api('PUT', `borrador/${f.ref}`, f); if (!falta) guardado.poner('borrador', null); seGuardo.textContent = r.terminado ? '' : 'Guardado automático'; } catch { if (cerrado) return; falta = true; seGuardo.textContent = 'Sin conexión: guardado en este equipo'; relojB = setTimeout(subir, 6000); }
+    try { const r = await api('PUT', `borrador/${f.ref}`, f); if (!falta) guardado.poner('borrador', null); seGuardo.textContent = r.terminado ? '' : 'Guardado automático'; } catch { if (cerrado) return; falta = true; seGuardo.textContent = 'Sin conexión: guardado en este equipo'; clearTimeout(relojB); relojB = setTimeout(subir, 6000); }
   }); return enCurso; };
   const anotar = () => {
     if (!(f.nota || f.lineas.some((l) => l.nombre || l.precio) || Object.values(f.cliente).some(Boolean))) return;
@@ -258,9 +263,10 @@ async function editor(f, { tipo, copiaDe, ref } = {}) {
   const taller = h('main', { class: 'taller' },
     h('div', { class: 'lado' },
       h('div', { class: 'linea entre' }, h('h1', {}, `${nueva ? 'Nueva' : 'Cambiar'} ${T.una} `, h('span', { class: 'cifra', style: 'color:var(--numero)' }, numero(num))), seGuardo, h('a', { class: 'b chico', href: nueva ? T.lista : `#/factura/${f.id}` }, 'Salir')),
+      nueva && !f.origen && segmento([['factura', 'Factura'], ['cotizacion', 'Cotización']], tipo, cambiarTipo, 'seg tipo'),
       nueva && f.origenNumero && h('p', { class: 'suave' }, `Sale de la cotización ${numero(f.origenNumero)}.`),
       segmento(negs.map((n) => [n.id, [n.logo && h('img', { src: logoDe(n), alt: '' }), h('span', {}, n.nombre)]]), f.negocio, (v) => { f.negocio = v; cambio(); }, 'negs'),
-      h('section', { class: 'hoja-c pila' }, h('div', { class: 'dos' }, ci.nombre, ci.telefono), masC, h('div', { class: 'dos' }, campo('Fecha', { type: 'date', value: f.fecha, oninput: (e) => { f.fecha = e.target.value; cambio(); } }), campo(tipo === 'cotizacion' ? 'Válida hasta (opcional)' : 'Vence (opcional)', { type: 'date', value: f.vence, oninput: (e) => { f.vence = e.target.value; cambio(); } }))),
+      h('section', { class: 'hoja-c pila' }, h('div', { class: 'dos' }, ci.nombre, ci.telefono), masC, h('div', { class: 'dos' }, campo('Fecha', { type: 'date', value: f.fecha, oninput: (e) => { f.fecha = e.target.value; cambio(); } }), campo(tipo === 'cotizacion' ? 'Válida hasta' : 'Vence (opcional)', { type: 'date', value: f.vence, oninput: (e) => { f.vence = e.target.value; cambio(); } }))),
       h('section', { class: 'pila' }, cajaL, h('div', {}, h('button', { class: 'b', onclick: () => { f.lineas.push(vacia()); lineas([f.lineas.length - 1, 'nom']); cambio(); } }, 'Agregar línea'))),
       h('section', { class: 'hoja-c pila' },
         h('div', { class: 'dos' }, h('label', { class: 'campo' }, 'Descuento', h('div', { class: 'par con' }, valDes, h('select', { 'aria-label': 'Tipo de descuento', onchange: (e) => { f.descuento = { tipo: e.target.value, valor: 0 }; ponDes(); cambio(); } }, h('option', { value: 'monto', selected: f.descuento.tipo !== 'pct' }, 'RD$'), h('option', { value: 'pct', selected: f.descuento.tipo === 'pct' }, '%')))),
@@ -273,6 +279,16 @@ async function editor(f, { tipo, copiaDe, ref } = {}) {
   marco(tipo, taller, true); cambio(false); if (nueva) alSalir = subir;
 }
 
+function avisoRestringida(que) {
+  if (!Hoja.restringida()) return false; const url = `${location.origin}/${location.hash}`;
+  ventana((cerrar) => h('form', { onsubmit: (e) => e.preventDefault() }, h('h2', {}, `Esta pestaña no deja ${que}`), h('p', {}, 'Se abrió desde otra página, y el navegador le bloquea descargar e imprimir. Copia esta dirección y pégala en una pestaña nueva. Guárdala en favoritos para entrar siempre por ahí.'),
+    h('input', { value: url, readOnly: true, 'aria-label': 'Dirección', onfocus: (e) => e.target.select() }), h('div', { class: 'pie' }, h('button', { type: 'button', class: 'b', onclick: cerrar }, 'Cerrar'), h('button', { type: 'button', class: 'b p', onclick: () => copiar(url) }, 'Copiar dirección'))));
+  return true;
+}
+function descargar(a) {
+  if (avisoRestringida('descargar')) return; const u = Hoja.bajar(a);
+  const d = h('div', {}, 'PDF descargado. ', h('a', { href: u, target: '_blank', style: 'color:#ffe27a' }, 'Si no lo ves, ábrelo aquí')); $('#avisos').replaceChildren(d); setTimeout(() => d.remove(), 12000);
+}
 let alAbrir = null;
 async function abrirFactura(id, editar) {
   let f = await api('GET', `factura/${id}`);
@@ -287,17 +303,17 @@ async function abrirFactura(id, editar) {
     alEnviar: async (c) => { const m = aCentavos(c.monto.value); if (!m) throw new Error('Escribe cuánto pagó.'); if (m > falta) throw new Error(`Solo falta ${dinero(falta)}.`); await abonar(f.abono + m); avisar('Pago guardado'); recargar(); } });
   const corregir = () => formulario({ titulo: 'Corregir lo pagado', texto: `El total de la factura es ${dinero(f.total)}.`, boton: 'Guardar', campos: campo('Pagado en total', { name: 'monto', inputMode: 'decimal', value: deCentavos(f.abono), placeholder: '0.00' }), alEnviar: async (c) => { await abonar(aCentavos(c.monto.value)); recargar(); } });
   marco(f.tipo, h('main', { class: 'pag' },
-    h('div', { class: 'linea entre' }, h('h1', {}, `${d.titulo} `, h('span', { class: 'cifra', style: 'color:var(--numero)' }, numero(f.numero)), ' ', h('span', { class: `m ${f.estado}`, style: 'vertical-align:4px' }, MARCA[f.estado])), h('a', { class: 'b chico', href: T.lista }, 'Volver')),
+    h('div', { class: 'linea entre' }, h('h1', {}, `${d.titulo} `, h('span', { class: 'cifra', style: 'color:var(--numero)' }, numero(f.numero)), ' ', h('span', { class: `m ${seVe(f)}`, style: 'vertical-align:4px' }, MARCA[seVe(f)])), h('a', { class: 'b chico', href: T.lista }, 'Volver')),
     h('p', { class: 'suave' }, f.creadaPor ? `Hecha por ${f.creadaPor} el ${hora(f.creada)}`.replace(/\.?$/, '.') : '', f.cambiada > f.creada && f.cambiadaPor ? ` Último cambio: ${f.cambiadaPor}, ${hora(f.cambiada)}`.replace(/\.?$/, '.') : '', f.origen && [' Sale de la ', h('a', { href: `#/factura/${f.origen.id}` }, `cotización ${numero(f.origen.numero)}`), '.']),
-    h('div', { class: 'linea' }, h('button', { class: 'b p', onclick: () => enviar(f, n, d, pdf) }, 'Enviar'), h('button', { class: 'b', onclick: (e) => intentar(imprimir, e.currentTarget) }, 'Imprimir'), h('button', { class: 'b', onclick: (e) => intentar(async () => Hoja.bajar(await pdf()), e.currentTarget) }, 'Descargar PDF'),
+    h('div', { class: 'linea' }, h('button', { class: 'b p', onclick: () => enviar(f, n, d, pdf) }, 'Enviar'), h('button', { class: 'b', onclick: (e) => { if (!avisoRestringida('imprimir')) intentar(imprimir, e.currentTarget); } }, 'Imprimir'), h('button', { class: 'b', onclick: (e) => intentar(async () => descargar(await pdf()), e.currentTarget) }, 'Descargar PDF'),
       esF && !f.anulada && falta > 0 && h('button', { class: 'b', onclick: pago }, 'Registrar pago'),
-      !esF && !f.anulada && (f.facturada ? h('a', { class: 'b', href: `#/factura/${f.facturada.id}` }, `Ver factura ${numero(f.facturada.numero)}`) : h('a', { class: 'b am', href: `#/nueva/${id}` }, 'Hacer factura')), !f.anulada && h('a', { class: 'b', href: `#/editar/${id}` }, 'Cambiar'), h('a', { class: 'b', href: `${T.nueva}/${id}` }, 'Duplicar')),
+      !esF && !f.anulada && (f.facturada ? h('a', { class: 'b', href: `#/factura/${f.facturada.id}` }, `Ver factura ${numero(f.facturada.numero)}`) : h('a', { class: 'b am', href: `#/nueva/${id}` }, 'Hacer factura')), !f.anulada && h('a', { class: 'b', href: `#/editar/${id}` }, 'Cambiar'), esF && !f.anulada && !f.abono && !f.origen && h('button', { class: 'b', onclick: () => formulario({ titulo: 'Pasar a cotización', texto: `La factura ${numero(f.numero)} queda como cotización ${numero(G.siguiente.cotizacion)}, con los mismos datos y el mismo enlace.`, boton: 'Pasar a cotización', alEnviar: async () => { await api('POST', `factura/${id}/cotizacion`); G = await api('GET', 'datos'); avisar('Ahora es una cotización'); recargar(); } }) }, 'Pasar a cotización'), h('a', { class: 'b', href: `${T.nueva}/${id}` }, 'Duplicar')),
     h('div', { class: 'hojas', innerHTML: Hoja.svg(d, logoDe(n)) }),
     h('div', { class: 'linea', style: 'gap:22px' }, !f.anulada && f.abono > 0 && h('button', { class: 'texto', onclick: corregir }, 'Corregir lo pagado'),
       !f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Anular la ${T.una} ${numero(f.numero)}`, texto: 'Deja de contar en los totales y sale marcada como ANULADA. Puedes recuperarla después.', boton: `Anular ${T.una}`, mal: true, alEnviar: async () => { await api('POST', `factura/${id}/anular`); recargar(); } }) }, `Anular ${T.una}`),
       f.anulada && h('button', { class: 'texto', onclick: (e) => intentar(async () => { await api('POST', `factura/${id}/recuperar`); recargar(); }, e.target) }, `Recuperar ${T.una}`),
       f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Borrar la ${T.una} ${numero(f.numero)}`, texto: 'Se borra para siempre. Si es la última, su número se vuelve a usar.', boton: 'Borrar para siempre', mal: true, alEnviar: async () => { await api('DELETE', `factura/${id}`); G = await api('GET', 'datos'); ir(T.lista); } }) }, 'Borrar para siempre'))));
-  if (luego === 'imprimir') intentar(imprimir); if (luego === 'enviar') enviar(f, n, d, pdf);
+  if (luego === 'imprimir' && !avisoRestringida('imprimir')) intentar(imprimir); if (luego === 'enviar') enviar(f, n, d, pdf);
 }
 
 async function enviar(f, n, d, pdf) {
@@ -309,14 +325,16 @@ async function enviar(f, n, d, pdf) {
   const msj = () => `Hola${f.cliente.nombre ? ` ${f.cliente.nombre}` : ''}, aquí está su ${t} No. ${numero(f.numero)} de ${n.nombre} por ${dinero(f.total)}${f.abono > 0 && falta > 0 ? ` (balance ${dinero(falta)})` : ''}.\n${url}`;
   const err = h('p', { class: 'error', role: 'alert' });
   const comp = h('button', { type: 'button', class: 'b p', disabled: true }, 'Preparando el PDF…');
+  const comparte = h('button', { type: 'button', class: 'b', hidden: true }, 'Compartir el PDF');
   const bWa = h('a', { class: 'b', target: '_blank', rel: 'noopener', 'aria-disabled': 'true' }, wa ? `WhatsApp a ${telefono(f.cliente.telefono)}` : 'WhatsApp con enlace'); const bCo = h('a', { class: 'b' }, f.cliente.correo ? `Correo a ${f.cliente.correo}` : 'Correo'); const bCop = h('button', { type: 'button', class: 'b', disabled: true, onclick: () => copiar(url) }, 'Copiar enlace');
   const dlg = ventana((cerrar) => h('form', { onsubmit: (e) => e.preventDefault() }, h('h2', {}, `Enviar ${t} ${numero(f.numero)}`),
-    h('div', { class: 'envios' }, comp, bWa, bCo, bCop), h('p', { class: 'suave' }, 'WhatsApp y correo llevan un enlace donde el cliente ve, imprime o descarga este documento, sin clave.'), err, h('div', { class: 'pie' }, h('button', { type: 'button', class: 'b', onclick: cerrar }, 'Cerrar'))));
+    h('div', { class: 'envios' }, comp, comparte, bWa, bCo, bCop), h('p', { class: 'suave' }, 'WhatsApp y correo llevan un enlace donde el cliente ve, imprime o descarga este documento, sin clave.'), err, h('div', { class: 'pie' }, h('button', { type: 'button', class: 'b', onclick: cerrar }, 'Cerrar'))));
   enlace.then(() => { bWa.href = `https://wa.me/${wa}?text=${encodeURIComponent(msj())}`; bWa.removeAttribute('aria-disabled'); bCo.href = `mailto:${encodeURIComponent(f.cliente.correo || '')}?subject=${encodeURIComponent(`${d.titulo} No. ${numero(f.numero)} de ${n.nombre}`)}&body=${encodeURIComponent(msj())}`; bCop.disabled = false; }).catch((e) => { err.textContent = e.message; });
   try {
     const a = await pdf(); if (!dlg.isConnected) return;
-    const puede = navigator.canShare?.({ files: [a] }); comp.disabled = false; comp.textContent = puede ? 'Compartir el PDF' : 'Descargar el PDF';
-    comp.onclick = () => (puede ? navigator.share({ files: [a], title: a.name }).catch((e) => { if (e.name !== 'AbortError') { Hoja.bajar(a); } }) : Hoja.bajar(a));
+    const puede = !!navigator.canShare?.({ files: [a] }); const tactil = matchMedia('(pointer: coarse)').matches; comp.disabled = false;
+    const compartir = () => navigator.share({ files: [a], title: a.name }).catch((e) => { if (e.name !== 'AbortError') descargar(a); });
+    if (puede && tactil) { comp.textContent = 'Compartir el PDF'; comp.onclick = compartir; } else { comp.textContent = 'Descargar el PDF'; comp.onclick = () => { dlg.close(); descargar(a); }; comparte.hidden = !puede; comparte.onclick = compartir; }
   } catch (e) { comp.textContent = 'PDF no disponible'; err.textContent = e.message; }
 }
 
@@ -377,7 +395,7 @@ async function prepararLogo(archivo) {
 }
 const MUESTRA = { numero: 125, fecha: hoy(), vence: '', cliente: { nombre: 'María Rodríguez', telefono: '(809) 555-0142', direccion: 'Calle Principal 12' }, lineas: [{ nombre: 'Artículo de ejemplo', detalle: 'Con su detalle', cant: 2, precio: 75000 }, { nombre: 'Servicio de ejemplo', detalle: '', cant: 1, precio: 350000 }, { nombre: 'Otro artículo', detalle: '', cant: 10, precio: 12550 }], descuento: { tipo: 'monto', valor: 25000 }, itbis: 0, abono: 200000, nota: 'Así se ve una nota.' };
 const TONOS = ['#1f3f9e', '#0b6e83', '#1d7a4a', '#b5281e', '#d9622b', '#c2317f', '#6a2fb0', '#f2b705', '#16223d'];
-const VER = { nombre: 'Nombre', lema: 'Lema', rnc: 'RNC', telefono: 'Teléfono', correo: 'Correo', direccion: 'Dirección', redes: 'Redes', pago: 'Forma de pago', firma: 'Líneas para firmar', marca: 'Logo de fondo' };
+const VER = { nombre: 'Nombre', lema: 'Lema', rnc: 'RNC', telefono: 'Teléfono', correo: 'Correo', direccion: 'Dirección', redes: 'Redes', pago: 'Forma de pago', firma: 'Líneas para firmar', marca: 'Logo de fondo', sello: 'Sello del estado' };
 function editarNegocio(orig) {
   if (orig === undefined) { ir('#/negocios'); return; }
   const gen = orig === 'general'; const copia = (x) => JSON.parse(JSON.stringify(x));

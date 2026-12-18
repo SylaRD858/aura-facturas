@@ -120,3 +120,5 @@ a{color:var(--carbon)}a.b{color:inherit}a.b.p{color:#fff}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (max-width:480px){.cliente-barra{gap:6px;padding:8px 10px}.cliente-barra h1{font-size:17px}.cliente-barra .b{padding:6px 11px;font-size:15px}}
 p:empty{display:none}
+
+.m.vencida{background:var(--rosada)}.seg.tipo button{flex:1;font-weight:700;min-height:46px}

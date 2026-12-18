@@ -29,7 +29,7 @@
   const DISENO = {
     modelo: 'clasica', color: '#1f3f9e', letra: 'moderna', logo: 'izquierda', logoAlto: 80, tabla: 'cuadros', titulo: 'Factura',
     mensaje: 'Gracias por su preferencia', condiciones: '',
-    ver: { nombre: true, lema: true, rnc: true, telefono: true, correo: true, direccion: true, redes: true, pago: true, firma: false, marca: false },
+    ver: { nombre: true, lema: true, rnc: true, telefono: true, correo: true, direccion: true, redes: true, pago: true, firma: false, marca: false, sello: true },
   };
   const completar = (d) => ({ ...DISENO, ...(d || {}), ver: { ...DISENO.ver, ...(d?.ver || {}) } });
 
@@ -39,6 +39,18 @@
   const encima = (c) => (luz(c) > 0.4 ? TINTA : '#ffffff');
   // Un color muy claro no se lee como letra sobre papel blanco: se oscurece.
   const legible = (c) => { let x = rgb(c); let s = c; for (let i = 0; i < 12 && luz(s) > 0.25; i++) { x = x.map((n) => Math.round(n * 0.85)); s = `#${x.map((n) => n.toString(16).padStart(2, '0')).join('')}`; } return s; };
+
+  const hoyTexto = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  // El sello dice cómo está el documento. La anulada ya lleva su letrero grande.
+  function selloDe(f, t, color) {
+    if (f.anulada) return null; const vencido = f.vence && f.vence < (f.hoy || hoyTexto());
+    if (f.tipo === 'cotizacion') return vencido ? ['COTIZACIÓN VENCIDA', `Venció el ${fecha(f.vence)}`, '#b3261e'] : ['COTIZACIÓN', f.vence ? `Válida hasta el ${fecha(f.vence)}` : '', color];
+    if (!(t.total > 0)) return null;
+    if (t.abono >= t.total) return ['PAGADO', fecha(f.pagada), '#1d7a4a'];
+    if (vencido) return ['VENCIDA', `Venció el ${fecha(f.vence)}`, '#b3261e'];
+    if (t.abono > 0) return ['ABONADA', `Falta ${dinero(t.balance)}`, '#1f3f9e'];
+    return ['PENDIENTE', f.vence ? `Vence el ${fecha(f.vence)}` : 'Por pagar', '#a85a00'];
+  }
 
   // medir(texto, tamaño, negrita) -> ancho en puntos
   function armar(f, n, dis, medir) {
@@ -92,6 +104,13 @@
       }
     }
     const salto = (alto) => { if (y + alto <= PIE) return false; hoja(); return true; };
+
+    // --- Sello ---
+    const S = V.sello ? selloDe(f, t, CL) : null; const ROT = 7;
+    const sw = S ? Math.max(medir(S[0], 17, true), medir(S[1], 8.5, true)) + 24 : 0; const sh = S && !S[1] ? 32 : 42;
+    const sAlto = sh + sw * Math.sin(ROT * Math.PI / 180); // lo que ocupa ya inclinado
+    let puesto = !S;
+    const sellar = (cx, cy, op = 0.9) => { puesto = true; P.push({ t: 'sello', cx, cy, w: sw, h: sh, rot: ROT, c: S[2], l1: S[0], l2: S[1], op }); };
 
     // --- Encabezado ---
     hoja();
@@ -167,6 +186,9 @@
       if (det) y = bloque(M + q, y, A - q * 2, 9.5, det);
       if (c.direccion) y = bloque(M + q, y, A - q * 2, 9.5, c.direccion);
       y += 7;
+      // El sello va a la derecha del cliente si los textos le dejan sitio.
+      const libre = P.slice(i0).filter((e) => e.t === 'txt').reduce((m, e) => Math.min(m, W - M - 10 - e.x - medir(e.v, e.s, e.b)), A);
+      if (S && libre > sw + 22) { y = Math.max(y, y0 + sAlto + 6); sellar(W - M - 14 - sw / 2, (y0 + y) / 2); }
       if (D.modelo === 'clasica') rect(M, y0, A, y - y0, { borde: RAYA, g: 0.75 });
       if (franja) P.splice(i0, 0, { t: 'rect', x: M, y: y0, w: A, h: y - y0, fill: SUAVE });
       y += 10;
@@ -248,6 +270,8 @@
     }
     if (paginas.length === pagTot) y = Math.max(y, z); 
     void yTot;
+    const firmaAlto = V.firma ? 46 : 0;
+    if (!puesto) { if (y + sAlto + 16 + firmaAlto <= PIE) { y += 12 + sAlto / 2; sellar(W - M - 14 - sw / 2, y); y += sAlto / 2 + 4; } else sellar(M + 90 + sw / 2, Math.min(y, PIE) - sAlto / 2, 0.3); }
 
     if (V.firma) {
       salto(60); y = Math.max(y + 40, PIE - 16);
@@ -272,6 +296,10 @@
       if (e.t === 'txt') return `<text x="${r2(e.x)}" y="${r2(e.y)}" font-size="${r2(e.s)}"${e.b ? ' font-weight="700"' : ''} fill="${e.c}"${e.a === 'i' ? '' : ` text-anchor="${e.a === 'f' ? 'end' : 'middle'}"`}${op}${e.rot ? ` transform="rotate(${-e.rot} ${e.x} ${e.y})"` : ''} xml:space="preserve">${esc(e.v)}</text>`;
       if (e.t === 'lin') return `<line x1="${r2(e.x1)}" y1="${r2(e.y1)}" x2="${r2(e.x2)}" y2="${r2(e.y2)}" stroke="${e.c}" stroke-width="${e.g}"/>`;
       if (e.t === 'rect') return `<rect x="${r2(e.x)}" y="${r2(e.y)}" width="${r2(e.w)}" height="${r2(e.h)}" fill="${e.fill || 'none'}"${e.borde ? ` stroke="${e.borde}" stroke-width="${e.g}"` : ''}/>`;
+      if (e.t === 'sello') {
+        const caja = (d, g2, q) => `<rect x="${r2(-e.w / 2 + d)}" y="${r2(-e.h / 2 + d)}" width="${r2(e.w - d * 2)}" height="${r2(e.h - d * 2)}" rx="${q}" fill="none" stroke="${e.c}" stroke-width="${g2}"/>`;
+        return `<g transform="translate(${r2(e.cx)} ${r2(e.cy)}) rotate(${-e.rot})" opacity="${e.op}" fill="${e.c}" font-weight="700" text-anchor="middle">${caja(0, 2, 6)}${caja(3.5, 0.75, 3.5)}<text y="${e.l2 ? 2.5 : 6}" font-size="17">${esc(e.l1)}</text>${e.l2 ? `<text y="13.5" font-size="8.5">${esc(e.l2)}</text>` : ''}</g>`;
+      }
       return logoUrl ? `<image x="${r2(e.x)}" y="${r2(e.y)}" width="${r2(e.w)}" height="${r2(e.h)}" href="${esc(logoUrl)}"${op}/>` : '';
     }).join('')}</svg>`).join('');
   }
@@ -314,6 +342,16 @@
           doc.text(e.v, x, y, e.rot ? { angle: e.rot } : { align: { i: 'left', m: 'center', f: 'right' }[e.a] });
         } else if (e.t === 'lin') { doc.setDrawColor(e.c); doc.setLineWidth(e.g); doc.line(e.x1, e.y1, e.x2, e.y2); }
         else if (e.t === 'rect') { if (e.fill) doc.setFillColor(e.fill); if (e.borde) { doc.setDrawColor(e.borde); doc.setLineWidth(e.g); } doc.rect(e.x, e.y, e.w, e.h, e.fill ? (e.borde ? 'FD' : 'F') : 'S'); }
+        else if (e.t === 'sello') {
+          const ang = e.rot * Math.PI / 180; const co = Math.cos(ang); const se = Math.sin(ang); const g3 = (x, y) => [x * co + y * se, -x * se + y * co];
+          const caja = (d, grosor, q) => {
+            const x = e.w / 2 - d; const y = e.h / 2 - d; const k = q * 0.5523; const i = g3(-x + q, -y);
+            const L = (a, b) => g3(a, b); const C = (...v) => [...g3(v[0], v[1]), ...g3(v[2], v[3]), ...g3(v[4], v[5])];
+            doc.setLineWidth(grosor); doc.lines([L(2 * (x - q), 0), C(k, 0, q, q - k, q, q), L(0, 2 * (y - q)), C(0, k, k - q, q, -q, q), L(-2 * (x - q), 0), C(-k, 0, -q, k - q, -q, -q), L(0, -2 * (y - q)), C(0, -k, q - k, -q, q, -q)], e.cx + i[0], e.cy + i[1], [1, 1], 'S', true);
+          };
+          const letra = (v, s, b) => { doc.setFontSize(s); const p = g3(-doc.getTextWidth(v) / 2, b); doc.text(v, e.cx + p[0], e.cy + p[1], { angle: e.rot }); };
+          doc.setDrawColor(e.c); doc.setTextColor(e.c); doc.setFont('hoja', 'bold'); caja(0, 2, 6); caja(3.5, 0.75, 3.5); letra(e.l1, 17, e.l2 ? 2.5 : 6); if (e.l2) letra(e.l2, 8.5, 13.5);
+        }
         else if (bytes) doc.addImage(bytes, tipo, e.x, e.y, e.w, e.h, 'logo', 'FAST');
         if (e.op) doc.restoreGraphicsState();
       }
@@ -322,8 +360,10 @@
   }
   function bajar(archivo) {
     const u = URL.createObjectURL(archivo); const a = document.createElement('a');
-    a.href = u; a.download = archivo.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    a.href = u; a.download = archivo.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 300000); return u;
   }
+  // Una pestaña abierta desde una página restringida (como las de Claude) hereda el bloqueo de descargas e impresión.
+  const restringida = () => { try { document.domain = document.domain; return false; } catch { return true; } };
   async function imprimir(d, logoUrl, nombre) {
     document.querySelector('#papel')?.remove();
     const p = document.createElement('div'); p.id = 'papel'; p.innerHTML = svg(d, logoUrl); document.body.append(p);
@@ -335,6 +375,6 @@
   }
   const nombreArchivo = (f, n, d) => limpiar(`${d.titulo} ${numero(f.numero)} ${n.nombre}${f.cliente?.nombre ? ` ${f.cliente.nombre}` : ''}`).replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 90);
 
-  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, limpiar, completar, DISENO, armar, svg, dibujar, pdf, bajar, imprimir, nombreArchivo, W, H, M };
+  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, limpiar, completar, DISENO, armar, svg, dibujar, pdf, bajar, restringida, imprimir, nombreArchivo, W, H, M };
   if (typeof module !== 'undefined' && module.exports) module.exports = Hoja; else g.Hoja = Hoja;
 })(typeof window !== 'undefined' ? window : globalThis);

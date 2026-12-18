@@ -13,3 +13,5 @@
 - Node 22 sin dependencias, SQLite integrado. El PDF se hace en el equipo de quien lo pide para no cargar el servidor.
 
 **Versión 2 (18-dic-2026, pedida por Eucar):** usuario para cada persona (él administra), cotizaciones con número aparte que se convierten en una sola factura, sección de clientes, teléfonos como (829) 340-8040 y guardado automático de lo que está sin terminar, clientes, artículos, negocios y diseño.
+
+**Versión 2.1:** sello del estado en la hoja (se apaga en Diseño), cotizaciones válidas 15 días si no se cambia, paso de factura a cotización y aviso cuando la pestaña bloquea descargas.

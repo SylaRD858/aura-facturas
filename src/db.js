@@ -60,7 +60,9 @@ function abrir(dir) {
       db.prepare("INSERT OR IGNORE INTO usuarios(id,nombre,usuario,clave,admin) VALUES(1,'Eucar','eucar',?,1)").run(c.valor);
       db.exec("UPDATE sesiones SET usuario_id=1 WHERE usuario_id IS NULL; DELETE FROM ajustes WHERE clave='clave'");
     }
-    db.exec(`CREATE TABLE IF NOT EXISTS facturas ${FACTURAS};
+    db.exec(`CREATE TABLE IF NOT EXISTS facturas ${FACTURAS};`);
+    if (!db.prepare('PRAGMA table_info(facturas)').all().some((c) => c.name === 'pagada')) db.exec('ALTER TABLE facturas ADD COLUMN pagada TEXT');
+    db.exec(`
       CREATE INDEX IF NOT EXISTS ix_facturas ON facturas(tipo, negocio_id, numero);
       CREATE INDEX IF NOT EXISTS ix_origen ON facturas(origen);
       PRAGMA user_version=2;`);

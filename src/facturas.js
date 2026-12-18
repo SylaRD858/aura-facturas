@@ -84,10 +84,12 @@ function crear(db) {
   const enlazada = (r) => (r ? { id: r.id, numero: r.numero } : null);
   const facturaDe = (cot) => enlazada(q('SELECT id,numero FROM facturas WHERE origen=? AND anulada=0 ORDER BY id DESC').get(cot));
   const verFactura = (r) => {
-    const o = { id: r.id, tipo: r.tipo, numero: r.numero, negocio: r.negocio_id, ...JSON.parse(r.datos), total: r.total, abono: r.abono, anulada: !!r.anulada, token: r.token, cambiada: r.cambiada };
+    const o = { id: r.id, tipo: r.tipo, numero: r.numero, negocio: r.negocio_id, ...JSON.parse(r.datos), total: r.total, abono: r.abono, pagada: r.pagada || '', anulada: !!r.anulada, token: r.token, cambiada: r.cambiada };
     if (r.tipo === 'cotizacion') { o.facturada = facturaDe(r.id); return { ...o, estado: r.anulada ? 'anulada' : o.facturada ? 'facturada' : 'abierta' }; }
     return { ...o, origen: r.origen ? enlazada(q('SELECT id,numero FROM facturas WHERE id=?').get(r.origen)) : null, estado: estado(o) };
   };
+  // Fecha en que quedó pagada completa; se borra si deja de estarlo.
+  const anotarPago = (id) => q("UPDATE facturas SET pagada=CASE WHEN tipo='factura' AND total>0 AND abono>=total THEN COALESCE(pagada,?) END WHERE id=?").run(new Date().toLocaleDateString('en-CA'), id);
   const conQuien = (r) => ({ ...verFactura(r), creada: r.creada, creadaPor: nombreDe(r.creada_por), cambiadaPor: nombreDe(r.cambiada_por) });
   const VC = 'id,nombre,telefono,rnc,correo,direccion'; const VA = 'id,nombre,detalle,precio,negocio_id AS negocio';
   // Al guardar un documento, el cliente y los artículos nuevos quedan guardados también.
@@ -154,7 +156,7 @@ function crear(db) {
     guardarBorrador(ref, d, u) {
       const { ref: _r, ...x } = d; const t = JSON.stringify(x); if (t.length > 400000 || !Array.isArray(d.lineas)) mal('Datos inválidos.');
       if (q('SELECT 1 FROM facturas WHERE ref=?').get(ref)) return { terminado: true };
-      q('INSERT INTO borradores VALUES(?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET datos=excluded.datos,usuario_id=excluded.usuario_id,cambiada=excluded.cambiada').run(ref, tipoDe(d.tipo), t, u || null, Date.now());
+      q('INSERT INTO borradores VALUES(?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET tipo=excluded.tipo,datos=excluded.datos,usuario_id=excluded.usuario_id,cambiada=excluded.cambiada').run(ref, tipoDe(d.tipo), t, u || null, Date.now());
       return {};
     },
     borrador(ref) { const r = q('SELECT * FROM borradores WHERE ref=?').get(ref); return r ? { ...JSON.parse(r.datos), ref, tipo: r.tipo } : mal('Eso ya se guardó o se borró en otro equipo.', 404); },
@@ -180,7 +182,7 @@ function crear(db) {
         const d = JSON.parse(r.datos); const l = d.lineas.filter((x) => x && (x.nombre || x.precio));
         return { ref: r.ref, negocio: d.negocio, cliente: String(d.cliente?.nombre || ''), primero: String(l[0]?.nombre || ''), total: calcular(d).total, quien: nombreDe(r.usuario_id), cambiada: r.cambiada };
       });
-      return { ...s, borradores, facturas: q(`SELECT * FROM facturas ${W} ORDER BY numero DESC LIMIT 50 OFFSET ?`).all(...a, Math.max(0, +desde || 0)).map((r) => { const f = verFactura(r); return { id: f.id, numero: f.numero, negocio: f.negocio, fecha: f.fecha, cliente: f.cliente.nombre, primero: f.lineas[0].nombre, total: f.total, abono: f.abono, estado: f.estado }; }) };
+      return { ...s, borradores, facturas: q(`SELECT * FROM facturas ${W} ORDER BY numero DESC LIMIT 50 OFFSET ?`).all(...a, Math.max(0, +desde || 0)).map((r) => { const f = verFactura(r); return { id: f.id, numero: f.numero, negocio: f.negocio, fecha: f.fecha, vence: f.vence, cliente: f.cliente.nombre, primero: f.lineas[0].nombre, total: f.total, abono: f.abono, estado: f.estado }; }) };
     },
     factura: (id) => conQuien(fila(id)),
     crearFactura(d, u = null) {
@@ -197,7 +199,7 @@ function crear(db) {
         }
         const num = siguiente(tipo); const t = ahora();
         const r = q('INSERT INTO facturas(tipo,numero,ref,negocio_id,fecha,datos,buscar,total,abono,cambiada,creada,creada_por,cambiada_por,origen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(tipo, num, ref, n.id, f.fecha, JSON.stringify(f), buscable(num, f), total, abono, t, t, u, u, origen);
-        poner(TIPO[tipo].clave, num + 1); q('DELETE FROM borradores WHERE ref=?').run(ref); recordar(f, n.id);
+        poner(TIPO[tipo].clave, num + 1); q('DELETE FROM borradores WHERE ref=?').run(ref); recordar(f, n.id); anotarPago(r.lastInsertRowid);
         return verFactura(fila(Number(r.lastInsertRowid)));
       });
     },
@@ -208,7 +210,7 @@ function crear(db) {
         if (+d.cambiada !== r.cambiada) mal(`${esta} se cambió en otro equipo. Ábrela otra vez para ver lo último.`, 409);
         const n = negocio(d.negocio).id;
         q('UPDATE facturas SET negocio_id=?,fecha=?,datos=?,buscar=?,total=?,abono=?,cambiada=?,cambiada_por=? WHERE id=?').run(n, f.fecha, JSON.stringify(f), buscable(r.numero, f), total, abono, ahora(r.cambiada), u, r.id);
-        recordar(f, n, JSON.parse(r.datos).lineas);
+        recordar(f, n, JSON.parse(r.datos).lineas); anotarPago(r.id);
         return verFactura(fila(id));
       });
     },
@@ -217,7 +219,19 @@ function crear(db) {
         const r = fila(id); if (r.tipo !== 'factura') mal('Los pagos van en la factura.'); if (r.anulada) mal('Esta factura está anulada.');
         const abono = Math.max(0, entero(d.abono)); if (abono > r.total) mal('El pago es mayor que el total de la factura.');
         if (+d.cambiada !== r.cambiada) mal('Esta factura se cambió en otro equipo. Ábrela otra vez para ver lo último.', 409);
-        q('UPDATE facturas SET abono=?,cambiada=?,cambiada_por=? WHERE id=?').run(abono, ahora(r.cambiada), u, r.id); return verFactura(fila(id));
+        q('UPDATE facturas SET abono=?,cambiada=?,cambiada_por=? WHERE id=?').run(abono, ahora(r.cambiada), u, r.id); anotarPago(r.id); return verFactura(fila(id));
+      });
+    },
+    // Para cuando se hizo factura y era cotización.
+    aCotizacion(id, u = null) {
+      return tx(db, () => {
+        const r = fila(id); if (r.tipo !== 'factura') mal('Ya es una cotización.'); if (r.anulada) mal('Esta factura está anulada.');
+        if (r.abono > 0) mal('Esta factura ya tiene pagos. Corrige lo pagado primero.'); if (r.origen) mal('Esta factura salió de una cotización. Si no va, anúlala.');
+        const num = siguiente('cotizacion'); const f = JSON.parse(r.datos);
+        f.vence ||= new Date(Date.parse(`${f.fecha}T12:00:00Z`) + 15 * 864e5).toISOString().slice(0, 10);
+        q("UPDATE facturas SET tipo='cotizacion',numero=?,datos=?,buscar=?,cambiada=?,cambiada_por=? WHERE id=?").run(num, JSON.stringify(f), buscable(num, f), ahora(r.cambiada), u, r.id);
+        poner(TIPO.cotizacion.clave, num + 1); if (siguiente('factura') === r.numero + 1) poner(TIPO.factura.clave, r.numero);
+        return verFactura(fila(id));
       });
     },
     anular(id, si, u = null) {

@@ -98,7 +98,9 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
       if (!p) return m[2] ? noExiste(res) : estatico(req, res, '/noesta.html');
       if (m[2] === 'logo') return logo(res, p.negocioId);
       if (m[2] === 'datos') { delete p.negocioId; return json(res, p); }
-      return estatico(req, res, '/cliente.html');
+      const doc = `${p.factura.tipo === 'cotizacion' ? 'Cotización' : p.diseno.titulo} ${String(p.factura.numero).padStart(4, '0')} de ${p.negocio.nombre}`.replace(/[&<>"]/g, (x) => `&#${x.charCodeAt(0)};`);
+      const html = Buffer.from(fs.readFileSync(path.join(PUB, 'cliente.html'), 'utf8').replace('<title>Documento</title>', () => `<title>${doc}</title>`)); // así sale bien en la vista previa de WhatsApp
+      res.writeHead(200, { 'Content-Type': TIPOS['.html'], 'Cache-Control': 'no-cache', 'Content-Length': html.length }); return M === 'HEAD' ? res.end() : res.end(html);
     }
     if (!ruta.startsWith('/api/')) { if (!['GET', 'HEAD'].includes(M)) { res.writeHead(405); return res.end(); } return estatico(req, res, ruta); }
     const r = ruta.slice(5);
@@ -179,6 +181,7 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
       case 'DELETE factura/#': return json(res, F.borrarFactura(id));
       case 'POST factura/#/anular': return json(res, F.anular(id, true, yo.id));
       case 'POST factura/#/recuperar': return json(res, F.anular(id, false, yo.id));
+      case 'POST factura/#/cotizacion': return json(res, F.aCotizacion(id, yo.id));
       case 'POST factura/#/abono': return json(res, F.abonar(id, await cuerpo(req), yo.id));
       case 'POST factura/#/enlace': return json(res, F.enlace(id));
       default: throw new ErrorUsuario('No existe.', 404);

@@ -9,6 +9,7 @@
     const nombre = Hoja.nombreArchivo(factura, negocio, d);
     document.title = `${d.titulo} ${Hoja.numero(factura.numero)} de ${negocio.nombre}`; $('#titulo').textContent = `${d.titulo} ${Hoja.numero(factura.numero)}`;
     $('#hojas').innerHTML = Hoja.svg(d, logo);
+    if (Hoja.restringida()) { $('#error').textContent = 'Esta pestaña no deja descargar ni imprimir. Copia la dirección y ábrela en una pestaña nueva.'; }
     const con = (b, fn) => { b.disabled = false; b.onclick = async () => { b.disabled = true; $('#error').textContent = ''; try { await fn(); } catch (e) { $('#error').textContent = e.message; } b.disabled = false; }; };
     con($('#imprimir'), () => Hoja.imprimir(d, logo, nombre));
     con($('#bajar'), async () => Hoja.bajar(await Hoja.pdf(d, logo, nombre)));
