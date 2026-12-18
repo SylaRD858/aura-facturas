@@ -1,0 +1,13 @@
+{
+  "name": "aura-facturas",
+  "version": "1.0.0",
+  "description": "Facturas rapidas para varios negocios",
+  "private": true,
+  "type": "commonjs",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" }
+}

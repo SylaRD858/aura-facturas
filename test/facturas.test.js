@@ -1,0 +1,79 @@
+'use strict';
+const test = require('node:test'); const assert = require('node:assert'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+const { crearServidor } = require('../src/server'); const Hoja = require('../public/hoja');
+const nuevo = (t, o = {}) => { const s = crearServidor({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'af-')), ...o }); t.after(() => { try { s.db.close(); } catch { /* ya cerró */ } }); return s; };
+const base = (x = {}) => ({ negocio: 1, fecha: '2026-12-18', cliente: { nombre: 'José Pérez', telefono: '809-555-0101' }, lineas: [{ nombre: 'Sello', cant: 2, precio: 45050 }], ...x });
+
+test('cuentas: descuento, ITBIS, abono y cantidades con decimales', () => {
+  const f = { lineas: [{ cant: 2.5, precio: 10001 }, { cant: 1, precio: 5000 }], descuento: { tipo: 'pct', valor: 10 }, itbis: 18, abono: 10000 };
+  const t = Hoja.calcular(f);
+  assert.deepEqual([t.lineas[0], t.subtotal, t.descuento, t.itbis, t.total, t.balance], [25003, 30003, 3000, 4861, 31864, 21864]);
+  assert.equal(Hoja.calcular({ lineas: [{ cant: 1, precio: 500 }], descuento: { tipo: 'monto', valor: 900 } }).total, 0);
+  assert.equal(Hoja.dinero(-123456789), '-RD$1,234,567.89');
+});
+test('el número es general para todos los negocios y no se repite', (t) => {
+  const { F } = nuevo(t);
+  assert.equal(F.datos().negocios.length, 3);
+  const a = F.crearFactura(base()); const b = F.crearFactura(base({ negocio: 2 })); const c = F.crearFactura(base({ ref: 'referencia-unica' }));
+  assert.deepEqual([a.numero, b.numero, c.numero], [1, 2, 3]);
+  assert.equal(F.crearFactura(base({ ref: 'referencia-unica' })).id, c.id, 'guardar dos veces no duplica');
+  F.guardarSiguiente(500); assert.equal(F.crearFactura(base()).numero, 500);
+  assert.throws(() => F.guardarSiguiente(500), /mayor/);
+  assert.throws(() => F.crearFactura(base({ lineas: [] })), /al menos un artículo/); assert.equal(F.datos().siguiente, 501, 'un error no gasta número');
+});
+test('pagos, anular, borrar y choque entre equipos', (t) => {
+  const { F } = nuevo(t); const a = F.crearFactura(base()); assert.equal(a.total, 90100); assert.equal(a.estado, 'pendiente');
+  const b = F.abonar(a.id, { abono: 10000, cambiada: a.cambiada }); assert.equal(b.estado, 'abonada');
+  assert.throws(() => F.cambiarFactura(a.id, { ...a, cambiada: a.cambiada }), /otro equipo/);
+  assert.throws(() => F.abonar(a.id, { abono: 90101, cambiada: b.cambiada }), /mayor/);
+  assert.equal(F.abonar(a.id, { abono: 90100, cambiada: b.cambiada }).estado, 'pagada');
+  assert.throws(() => F.borrarFactura(a.id), /anula/);
+  F.anular(a.id, true); assert.equal(F.lista({}).total, 0); assert.equal(F.lista({ estado: 'anuladas' }).n, 1);
+  assert.equal(F.borrarFactura(a.id).siguiente, 1);
+});
+test('búsqueda, artículos, negocios quitados y clientes', (t) => {
+  const { F } = nuevo(t); const a = F.crearFactura(base()); F.crearFactura(base({ negocio: 2, cliente: { nombre: 'Ana 100%' } }));
+  for (const q of ['jose perez', '0001', '8095550101', 'sello jose']) assert.equal(F.lista({ q }).facturas[0]?.id, q.includes('jose') || q === '0001' || q.startsWith('809') ? a.id : 0, q);
+  assert.equal(F.lista({ q: '100%' }).n, 1); assert.equal(F.lista({ negocio: '2' }).n, 1);
+  const x = F.guardarArticulo(0, { nombre: 'Taza', precio: 35000, negocio: 3 }); assert.equal(x.negocio, 3);
+  assert.equal(F.quitarNegocio(3, true).borrado, true); assert.equal(F.datos().articulos[0].negocio, null);
+  assert.equal(F.quitarNegocio(1, true).borrado, false); assert.throws(() => F.crearFactura(base()), /quitado/); assert.equal(F.factura(a.id).numero, 1);
+  assert.deepEqual(F.datos().clientes.map((c) => c.nombre).sort(), ['Ana 100%', 'José Pérez']);
+});
+test('la hoja: nada se sale del papel, en todos los diseños y con facturas largas', () => {
+  const medir = (s, tam, b) => s.length * tam * (b ? 0.56 : 0.52);
+  const largo = 'Palabras de relleno para una descripción '.repeat(12);
+  for (const modelo of ['clasica', 'franja', 'sencilla']) for (const logo of ['izquierda', 'centro', 'derecha']) for (const tabla of ['cuadros', 'lineas', 'alterna']) for (const n of [1, 12, 25, 90]) {
+    const f = { numero: 7, fecha: '2026-12-18', vence: '2027-01-01', cliente: { nombre: 'X'.repeat(120), direccion: largo.slice(0, 200), telefono: '1' }, nota: largo, itbis: 18, abono: 100, descuento: { tipo: 'pct', valor: 5 }, anulada: true,
+      lineas: Array.from({ length: n }, (_, i) => ({ nombre: i % 5 ? `Artículo ${i}` : largo.slice(0, 300), detalle: i === 3 ? largo.repeat(2) : '', cant: 1.5, precio: 123456789 })) };
+    const d = Hoja.armar(f, { nombre: 'Negocio', lema: largo.slice(0, 120), direccion: largo.slice(0, 200), pago: largo, logo: { ancho: 900, alto: 300 } }, { modelo, logo, tabla, condiciones: largo, ver: { firma: true, marca: true } }, medir);
+    const de = `${modelo} ${logo} ${tabla} ${n}`; const todo = d.paginas.flat().filter((e) => e.t === 'txt').map((e) => e.v);
+    if (n === 90) assert.ok(d.paginas.length > 2, de);
+    for (let i = 1; i < n; i++) if (i % 5) assert.equal(todo.filter((v) => v === `Artículo ${i}`).length, 1, `${de} línea ${i}`);
+    for (const e of d.paginas.flat()) {
+      if (e.t === 'txt' && !e.rot) { const w = medir(e.v, e.s, e.b); const x = e.a === 'f' ? e.x - w : e.a === 'm' ? e.x - w / 2 : e.x; assert.ok(x >= 39 && x + w <= 573.5 && e.y <= 753 && e.y > 40, `${de}: ${e.v} x=${x} w=${w} y=${e.y}`); }
+      if (e.t === 'rect') assert.ok(e.y + e.h <= 753 && e.h >= 0, de);
+    }
+  }
+  assert.equal(Hoja.limpiar('Cañón 🎉 “hola”'), 'Cañón  “hola”');
+  assert.ok(Hoja.svg(Hoja.armar({ numero: 1, lineas: [{ nombre: '<img src=x onerror=1>', cant: 1, precio: 1 }] }, { nombre: 'a"&' }, {}, medir)).includes('&lt;img'));
+});
+test('por la web: clave, enlace del cliente, logo y permisos', async (t) => {
+  const { server } = nuevo(t, { codigoInicial: '1234' }); await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { server.closeAllConnections(); server.close(r); }));
+  const o = `http://127.0.0.1:${server.address().port}`; let cookie = '';
+  const p = async (met, ruta, d, h = {}) => { const r = await fetch(o + ruta, { method: met, headers: { cookie, ...h }, body: d && (Buffer.isBuffer(d) ? d : JSON.stringify(d)) }); if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0]; return { st: r.status, r, j: await r.clone().json().catch(() => null) }; };
+  for (const [a, b] of [['GET', '/api/datos'], ['GET', '/api/negocio/1/logo'], ['POST', '/api/factura'], ['GET', '/api/facturas']]) assert.equal((await p(a, b, a === 'POST' ? {} : undefined)).st, 401, b);
+  assert.equal((await p('POST', '/api/inicio', { codigo: '9', clave: 'clave-larga' })).st, 403);
+  assert.equal((await p('POST', '/api/inicio', { codigo: '1234', clave: 'clave-larga' })).st, 200);
+  assert.equal((await p('POST', '/api/inicio', { codigo: '1234', clave: 'otra-clave' })).st, 409);
+  assert.equal((await p('POST', '/api/factura', base(), { origin: 'https://malo.com' })).st, 403);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  assert.equal((await p('PUT', '/api/negocio/1/logo?ancho=1&alto=1', png)).j.logo.ancho, 1);
+  assert.equal((await p('PUT', '/api/negocio/1/logo?ancho=1&alto=1', Buffer.from('<svg onload=x>'))).st, 400);
+  const f = (await p('POST', '/api/factura', base())).j; const { token } = (await p('POST', `/api/factura/${f.id}/enlace`)).j;
+  assert.equal((await p('POST', `/api/factura/${f.id}/enlace`)).j.token, token);
+  cookie = '';
+  const c = await p('GET', `/f/${token}/datos`); assert.equal(c.j.factura.total, 90100); assert.equal(c.j.factura.token, undefined);
+  assert.equal((await p('GET', `/f/${token}/logo`)).r.headers.get('content-type'), 'image/png');
+  assert.equal((await p('GET', `/f/${'x'.repeat(20)}/datos`)).st, 404); assert.equal((await p('GET', '/%2e%2e/src/server.js')).st, 404);
+});
