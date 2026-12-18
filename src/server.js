@@ -3,8 +3,9 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { abrir } = require('./db');
-const { crear, ErrorUsuario } = require('./facturas');
+const os = require('node:os');
+const { abrir, norm } = require('./db');
+const { crear, ErrorUsuario, REF } = require('./facturas');
 
 const PUB = path.join(__dirname, '..', 'public');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json' };
@@ -14,7 +15,9 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
   const db = abrir(dir);
   const F = crear(db);
 
-  // --- Acceso (una clave para los dos) ---
+  // --- Acceso: cada persona con su usuario ---
+  const q = (s) => db.prepare(s);
+  const hayUsuarios = () => !!q('SELECT 1 FROM usuarios WHERE quitado=0').get();
   const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
   const cifrar = (clave, sal = crypto.randomBytes(16).toString('hex')) => new Promise((ok, mal) =>
     crypto.scrypt(clave, sal, 64, (e, k) => (e ? mal(e) : ok(`${sal}:${k.toString('hex')}`))));
@@ -31,12 +34,25 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
     intentos.set(ipDe(req), { n: t && Date.now() < t.hasta ? t.n + 1 : 1, hasta: Date.now() + 15 * 60000 });
   }
   const galleta = (req) => /(?:^|;\s*)sesion=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
-  const conSesion = (req) => { const g = galleta(req); return !!g && !!db.prepare('SELECT 1 FROM sesiones WHERE id=? AND vence>?').get(sha(g), Date.now()); };
-  function abrirSesion(res) {
+  const quien = (req) => { const g = galleta(req); return g ? q('SELECT u.id,u.nombre,u.usuario,u.admin FROM sesiones s JOIN usuarios u ON u.id=s.usuario_id WHERE s.id=? AND s.vence>? AND u.quitado=0').get(sha(g), Date.now()) : undefined; };
+  function abrirSesion(res, id) {
     const t = crypto.randomBytes(32).toString('base64url');
-    db.prepare('DELETE FROM sesiones WHERE vence<?').run(Date.now());
-    db.prepare('INSERT INTO sesiones VALUES(?,?)').run(sha(t), Date.now() + DIAS * 864e5);
+    q('DELETE FROM sesiones WHERE vence<?').run(Date.now());
+    q('INSERT INTO sesiones(id,vence,usuario_id) VALUES(?,?,?)').run(sha(t), Date.now() + DIAS * 864e5, id);
     res.setHeader('Set-Cookie', `sesion=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DIAS * 86400}${proxy ? '; Secure' : ''}`);
+  }
+  const usuarios = () => q('SELECT id,nombre,usuario,admin FROM usuarios WHERE quitado=0 ORDER BY id').all().map((u) => ({ ...u, admin: !!u.admin }));
+  async function guardarUsuario(id, d, admin = 0) {
+    const nombre = String(d.nombre || '').trim().slice(0, 60); const usuario = norm(d.usuario).slice(0, 40);
+    if (!nombre) throw new ErrorUsuario('Escribe el nombre.');
+    if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) throw new ErrorUsuario('El usuario lleva al menos 3 letras o números, sin espacios.');
+    const clave = id && !d.clave ? null : await cifrar(claveValida(d.clave));
+    const otro = q('SELECT id,quitado FROM usuarios WHERE usuario=?').get(usuario);
+    if (otro && otro.id !== id && !otro.quitado) throw new ErrorUsuario('Ya hay alguien con ese usuario.');
+    if (otro && otro.id !== id) q("UPDATE usuarios SET usuario=usuario||'#'||id WHERE id=?").run(otro.id); // era de alguien quitado
+    if (!id) return Number(q('INSERT INTO usuarios(nombre,usuario,clave,admin) VALUES(?,?,?,?)').run(nombre, usuario, clave, admin).lastInsertRowid);
+    if (!q('UPDATE usuarios SET nombre=?,usuario=?,clave=COALESCE(?,clave) WHERE id=? AND quitado=0').run(nombre, usuario, clave, id).changes) throw new ErrorUsuario('Ese usuario ya no existe.', 404);
+    return id;
   }
   const claveValida = (c) => { if (typeof c !== 'string' || c.length < 8 || c.length > 200) throw new ErrorUsuario('La clave debe tener al menos 8 caracteres.'); return c; };
 
@@ -91,34 +107,61 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
       let h = ''; try { h = new URL(req.headers.origin).host; } catch { /* sin origen */ }
       if (req.headers.origin && h !== req.headers.host) throw new ErrorUsuario('Origen no permitido.', 403);
     }
-    if (r === 'estado') return json(res, { configurado: !!F.ajuste('clave'), dentro: conSesion(req) });
+    if (r === 'estado') return json(res, { configurado: hayUsuarios(), dentro: !!quien(req) });
     if (r === 'inicio' && M === 'POST') {
       frenar(req); const d = await cuerpo(req, 4096);
-      if (F.ajuste('clave')) throw new ErrorUsuario('Aura Facturas ya tiene clave.', 409);
+      if (hayUsuarios()) throw new ErrorUsuario('Aura Facturas ya tiene usuarios.', 409);
       if (codigoInicial && String(d.codigo || '').trim() !== codigoInicial) { fallo(req); throw new ErrorUsuario('El código de instalación no es correcto.', 403); }
-      const c = await cifrar(claveValida(d.clave));
-      if (F.ajuste('clave')) throw new ErrorUsuario('Aura Facturas ya tiene clave.', 409);
-      F.poner('clave', c); abrirSesion(res); return json(res, {});
+      claveValida(d.clave); abrirSesion(res, await guardarUsuario(0, d, 1)); return json(res, {});
     }
     if (r === 'entrar' && M === 'POST') {
-      frenar(req); const d = await cuerpo(req, 4096); const g = F.ajuste('clave');
-      if (!g || !(await coincide(String(d.clave || '').slice(0, 200), g))) { fallo(req); throw new ErrorUsuario('Esa clave no es correcta.', 401); }
-      intentos.delete(ipDe(req)); abrirSesion(res); return json(res, {});
+      frenar(req); const d = await cuerpo(req, 4096); const g = q('SELECT id,clave FROM usuarios WHERE usuario=? AND quitado=0').get(norm(d.usuario).slice(0, 40));
+      // Con un usuario que no existe se tarda lo mismo, para no revelar cuáles hay.
+      const bien = await coincide(String(d.clave || '').slice(0, 200), g?.clave || `${'0'.repeat(32)}:${'0'.repeat(128)}`);
+      if (!g || !bien) { fallo(req); throw new ErrorUsuario('El usuario o la clave no es correcto.', 401); }
+      intentos.delete(ipDe(req)); abrirSesion(res, g.id); return json(res, {});
     }
-    if (!conSesion(req)) throw new ErrorUsuario('Entra con tu clave.', 401);
+    const yo = quien(req);
+    if (!yo) throw new ErrorUsuario('Entra con tu usuario y tu clave.', 401);
+    const soloAdmin = () => { if (!yo.admin) throw new ErrorUsuario('Eso solo lo puede hacer el administrador.', 403); };
     if (r === 'salir' && M === 'POST') { db.prepare('DELETE FROM sesiones WHERE id=?').run(sha(galleta(req))); res.setHeader('Set-Cookie', 'sesion=; Path=/; Max-Age=0'); return json(res, {}); }
     if (r === 'clave' && M === 'POST') {
       frenar(req); const d = await cuerpo(req, 4096);
-      if (!(await coincide(String(d.actual || '').slice(0, 200), F.ajuste('clave')))) { fallo(req); throw new ErrorUsuario('La clave actual no es correcta.', 403); }
-      F.poner('clave', await cifrar(claveValida(d.nueva))); db.exec('DELETE FROM sesiones'); abrirSesion(res); return json(res, {});
+      if (!(await coincide(String(d.actual || '').slice(0, 200), q('SELECT clave FROM usuarios WHERE id=?').get(yo.id).clave))) { fallo(req); throw new ErrorUsuario('La clave actual no es correcta.', 403); }
+      q('UPDATE usuarios SET clave=? WHERE id=?').run(await cifrar(claveValida(d.nueva)), yo.id); q('DELETE FROM sesiones WHERE usuario_id=?').run(yo.id); abrirSesion(res, yo.id); return json(res, {});
+    }
+    if (r === 'copia' && M === 'GET') {
+      soloAdmin();
+      const tmp = path.join(os.tmpdir(), `copia-${crypto.randomBytes(6).toString('hex')}.db`);
+      try {
+        q('VACUUM INTO ?').run(tmp);
+        const b = await fs.promises.readFile(tmp);
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': b.length, 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="aura-facturas-${new Date().toISOString().slice(0, 10)}.db"` });
+        return res.end(b);
+      } finally { fs.rmSync(tmp, { force: true }); }
+    }
+    m = /^borrador\/([\w-]+)$/.exec(r);
+    if (m) {
+      if (!REF.test(m[1])) throw new ErrorUsuario('No existe.', 404);
+      if (M === 'GET') return json(res, F.borrador(m[1]));
+      if (M === 'PUT') return json(res, F.guardarBorrador(m[1], await cuerpo(req), yo.id));
+      if (M === 'DELETE') return json(res, F.borrarBorrador(m[1]));
     }
 
     m = /^([a-z]+)(?:\/(\d+))?(?:\/([a-z]+))?$/.exec(r);
     const id = m?.[2] ? +m[2] : 0;
     switch (m && `${M} ${m[1]}${id ? '/#' : ''}${m[3] ? `/${m[3]}` : ''}`) {
-      case 'GET datos': return json(res, F.datos());
+      case 'GET datos': return json(res, { ...F.datos(), yo: { id: yo.id, nombre: yo.nombre, usuario: yo.usuario, admin: !!yo.admin }, usuarios: yo.admin ? usuarios() : [] });
+      case 'POST usuario': soloAdmin(); await guardarUsuario(0, await cuerpo(req)); return json(res, usuarios());
+      case 'PUT usuario/#': { soloAdmin(); const d = await cuerpo(req); await guardarUsuario(id, d); if (d.clave && id !== yo.id) q('DELETE FROM sesiones WHERE usuario_id=?').run(id); return json(res, usuarios()); }
+      case 'DELETE usuario/#':
+        soloAdmin(); if (id === yo.id) throw new ErrorUsuario('No puedes quitarte a ti mismo.');
+        q('UPDATE usuarios SET quitado=1 WHERE id=?').run(id); q('DELETE FROM sesiones WHERE usuario_id=?').run(id); return json(res, usuarios());
+      case 'POST cliente': return json(res, F.guardarCliente(0, await cuerpo(req)));
+      case 'PUT cliente/#': return json(res, F.guardarCliente(id, await cuerpo(req)));
+      case 'DELETE cliente/#': return json(res, F.borrarCliente(id));
       case 'PUT diseno': return json(res, F.guardarDiseno(await cuerpo(req)));
-      case 'PUT siguiente': return json(res, F.guardarSiguiente((await cuerpo(req)).siguiente));
+      case 'PUT siguiente': return json(res, F.guardarSiguiente(await cuerpo(req)));
       case 'POST negocio': return json(res, F.guardarNegocio(0, await cuerpo(req)));
       case 'PUT negocio/#': return json(res, F.guardarNegocio(id, await cuerpo(req)));
       case 'DELETE negocio/#': return json(res, F.quitarNegocio(id, true));
@@ -130,13 +173,13 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
       case 'PUT articulo/#': return json(res, F.guardarArticulo(id, await cuerpo(req)));
       case 'DELETE articulo/#': return json(res, F.borrarArticulo(id));
       case 'GET facturas': return json(res, F.lista(Object.fromEntries(u.searchParams)));
-      case 'POST factura': return json(res, F.crearFactura(await cuerpo(req)));
+      case 'POST factura': return json(res, F.crearFactura(await cuerpo(req), yo.id));
       case 'GET factura/#': return json(res, F.factura(id));
-      case 'PUT factura/#': return json(res, F.cambiarFactura(id, await cuerpo(req)));
+      case 'PUT factura/#': return json(res, F.cambiarFactura(id, await cuerpo(req), yo.id));
       case 'DELETE factura/#': return json(res, F.borrarFactura(id));
-      case 'POST factura/#/anular': return json(res, F.anular(id, true));
-      case 'POST factura/#/recuperar': return json(res, F.anular(id, false));
-      case 'POST factura/#/abono': return json(res, F.abonar(id, await cuerpo(req)));
+      case 'POST factura/#/anular': return json(res, F.anular(id, true, yo.id));
+      case 'POST factura/#/recuperar': return json(res, F.anular(id, false, yo.id));
+      case 'POST factura/#/abono': return json(res, F.abonar(id, await cuerpo(req), yo.id));
       case 'POST factura/#/enlace': return json(res, F.enlace(id));
       default: throw new ErrorUsuario('No existe.', 404);
     }

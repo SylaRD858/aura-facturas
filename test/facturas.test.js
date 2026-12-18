@@ -17,9 +17,9 @@ test('el número es general para todos los negocios y no se repite', (t) => {
   const a = F.crearFactura(base()); const b = F.crearFactura(base({ negocio: 2 })); const c = F.crearFactura(base({ ref: 'referencia-unica' }));
   assert.deepEqual([a.numero, b.numero, c.numero], [1, 2, 3]);
   assert.equal(F.crearFactura(base({ ref: 'referencia-unica' })).id, c.id, 'guardar dos veces no duplica');
-  F.guardarSiguiente(500); assert.equal(F.crearFactura(base()).numero, 500);
-  assert.throws(() => F.guardarSiguiente(500), /mayor/);
-  assert.throws(() => F.crearFactura(base({ lineas: [] })), /al menos un artículo/); assert.equal(F.datos().siguiente, 501, 'un error no gasta número');
+  F.guardarSiguiente({ siguiente: 500 }); assert.equal(F.crearFactura(base()).numero, 500);
+  assert.throws(() => F.guardarSiguiente({ siguiente: 500 }), /mayor/);
+  assert.throws(() => F.crearFactura(base({ lineas: [] })), /al menos un artículo/); assert.equal(F.datos().siguiente.factura, 501, 'un error no gasta número');
 });
 test('pagos, anular, borrar y choque entre equipos', (t) => {
   const { F } = nuevo(t); const a = F.crearFactura(base()); assert.equal(a.total, 90100); assert.equal(a.estado, 'pendiente');
@@ -27,16 +27,16 @@ test('pagos, anular, borrar y choque entre equipos', (t) => {
   assert.throws(() => F.cambiarFactura(a.id, { ...a, cambiada: a.cambiada }), /otro equipo/);
   assert.throws(() => F.abonar(a.id, { abono: 90101, cambiada: b.cambiada }), /mayor/);
   assert.equal(F.abonar(a.id, { abono: 90100, cambiada: b.cambiada }).estado, 'pagada');
-  assert.throws(() => F.borrarFactura(a.id), /anula/);
+  assert.throws(() => F.borrarFactura(a.id), /anular/);
   F.anular(a.id, true); assert.equal(F.lista({}).total, 0); assert.equal(F.lista({ estado: 'anuladas' }).n, 1);
-  assert.equal(F.borrarFactura(a.id).siguiente, 1);
+  assert.equal(F.borrarFactura(a.id).siguiente.factura, 1);
 });
 test('búsqueda, artículos, negocios quitados y clientes', (t) => {
   const { F } = nuevo(t); const a = F.crearFactura(base()); F.crearFactura(base({ negocio: 2, cliente: { nombre: 'Ana 100%' } }));
   for (const q of ['jose perez', '0001', '8095550101', 'sello jose']) assert.equal(F.lista({ q }).facturas[0]?.id, q.includes('jose') || q === '0001' || q.startsWith('809') ? a.id : 0, q);
   assert.equal(F.lista({ q: '100%' }).n, 1); assert.equal(F.lista({ negocio: '2' }).n, 1);
   const x = F.guardarArticulo(0, { nombre: 'Taza', precio: 35000, negocio: 3 }); assert.equal(x.negocio, 3);
-  assert.equal(F.quitarNegocio(3, true).borrado, true); assert.equal(F.datos().articulos[0].negocio, null);
+  assert.equal(F.quitarNegocio(3, true).borrado, true); assert.equal(F.datos().articulos.find((z) => z.nombre === 'Taza').negocio, null);
   assert.equal(F.quitarNegocio(1, true).borrado, false); assert.throws(() => F.crearFactura(base()), /quitado/); assert.equal(F.factura(a.id).numero, 1);
   assert.deepEqual(F.datos().clientes.map((c) => c.nombre).sort(), ['Ana 100%', 'José Pérez']);
 });
@@ -63,10 +63,21 @@ test('por la web: clave, enlace del cliente, logo y permisos', async (t) => {
   const o = `http://127.0.0.1:${server.address().port}`; let cookie = '';
   const p = async (met, ruta, d, h = {}) => { const r = await fetch(o + ruta, { method: met, headers: { cookie, ...h }, body: d && (Buffer.isBuffer(d) ? d : JSON.stringify(d)) }); if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0]; return { st: r.status, r, j: await r.clone().json().catch(() => null) }; };
   for (const [a, b] of [['GET', '/api/datos'], ['GET', '/api/negocio/1/logo'], ['POST', '/api/factura'], ['GET', '/api/facturas']]) assert.equal((await p(a, b, a === 'POST' ? {} : undefined)).st, 401, b);
-  assert.equal((await p('POST', '/api/inicio', { codigo: '9', clave: 'clave-larga' })).st, 403);
-  assert.equal((await p('POST', '/api/inicio', { codigo: '1234', clave: 'clave-larga' })).st, 200);
-  assert.equal((await p('POST', '/api/inicio', { codigo: '1234', clave: 'otra-clave' })).st, 409);
+  assert.equal((await p('POST', '/api/inicio', { codigo: '9', nombre: 'Eucar', usuario: 'eucar', clave: 'clave-larga' })).st, 403);
+  assert.equal((await p('POST', '/api/inicio', { codigo: '1234', nombre: 'Eucar', usuario: 'Eucar', clave: 'clave-larga' })).st, 200);
+  assert.equal((await p('POST', '/api/inicio', { codigo: '1234', nombre: 'X', usuario: 'otro', clave: 'otra-clave' })).st, 409);
   assert.equal((await p('POST', '/api/factura', base(), { origin: 'https://malo.com' })).st, 403);
+  const uno = cookie; const alta = { nombre: 'Helen', usuario: 'Helen', clave: 'clave-de-helen' };
+  assert.equal((await p('POST', '/api/usuario', alta)).j.length, 2); assert.equal((await p('POST', '/api/usuario', alta)).st, 400);
+  cookie = ''; assert.equal((await p('POST', '/api/entrar', { usuario: 'helen', clave: 'clave-larga' })).st, 401); assert.equal((await p('POST', '/api/entrar', { usuario: 'nadie', clave: 'clave-larga' })).st, 401);
+  assert.equal((await p('POST', '/api/entrar', { usuario: ' HELEN ', clave: 'clave-de-helen' })).st, 200); const dos = cookie;
+  for (const [a, b] of [['POST', 'usuario'], ['PUT', 'usuario/1'], ['DELETE', 'usuario/1'], ['GET', 'copia']]) assert.equal((await p(a, `/api/${b}`, a === 'GET' ? undefined : alta)).st, 403, b);
+  const suya = (await p('POST', '/api/factura', base({ cliente: { nombre: 'De Helen' } }))).j; assert.equal((await p('GET', `/api/factura/${suya.id}`)).j.creadaPor, 'Helen');
+  assert.equal((await p('POST', '/api/clave', { actual: 'clave-de-helen', nueva: 'nueva-de-helen' })).st, 200);
+  cookie = dos; assert.equal((await p('GET', '/api/datos')).st, 401, 'la sesión vieja se cierra');
+  cookie = uno; assert.equal((await p('GET', '/api/datos')).st, 200); assert.equal((await p('DELETE', '/api/usuario/1')).st, 400);
+  const cp = await p('GET', '/api/copia'); assert.equal(Buffer.from(await cp.r.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3');
+  assert.equal((await p('PUT', '/api/borrador/borrador-prueba', { tipo: 'cotizacion', lineas: [] })).st, 200); assert.equal((await p('PUT', '/api/borrador/x', { lineas: [] })).st, 404);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   assert.equal((await p('PUT', '/api/negocio/1/logo?ancho=1&alto=1', png)).j.logo.ancho, 1);
   assert.equal((await p('PUT', '/api/negocio/1/logo?ancho=1&alto=1', Buffer.from('<svg onload=x>'))).st, 400);
@@ -76,4 +87,40 @@ test('por la web: clave, enlace del cliente, logo y permisos', async (t) => {
   const c = await p('GET', `/f/${token}/datos`); assert.equal(c.j.factura.total, 90100); assert.equal(c.j.factura.token, undefined);
   assert.equal((await p('GET', `/f/${token}/logo`)).r.headers.get('content-type'), 'image/png');
   assert.equal((await p('GET', `/f/${'x'.repeat(20)}/datos`)).st, 404); assert.equal((await p('GET', '/%2e%2e/src/server.js')).st, 404);
+});
+
+test('cotizaciones: número aparte y se convierten en una sola factura', (t) => {
+  const { F } = nuevo(t); F.crearFactura(base());
+  const c = F.crearFactura(base({ tipo: 'cotizacion', abono: 500 })); assert.deepEqual([c.numero, c.abono, c.estado], [1, 0, 'abierta']); assert.equal(F.datos().siguiente.factura, 2);
+  assert.throws(() => F.abonar(c.id, { abono: 1, cambiada: c.cambiada }), /pagos/);
+  const f = F.crearFactura(base({ origen: c.id })); assert.equal(f.numero, 2); assert.equal(f.origen.numero, 1); assert.equal(F.factura(c.id).facturada.numero, 2);
+  assert.throws(() => F.crearFactura(base({ origen: c.id })), /ya se hizo factura/);
+  assert.deepEqual([F.lista({ tipo: 'cotizacion' }).n, F.lista({ tipo: 'cotizacion', estado: 'facturadas' }).n, F.lista({ tipo: 'cotizacion', estado: 'abiertas' }).n, F.lista({}).n], [1, 1, 0, 2]);
+  F.anular(f.id, true); assert.equal(F.factura(c.id).estado, 'abierta'); const g = F.crearFactura(base({ origen: c.id })); assert.throws(() => F.anular(f.id, false), /otra factura/);
+  assert.equal(Hoja.armar(c, { nombre: 'x' }, { titulo: 'Recibo' }, () => 10).titulo, 'Cotización'); assert.ok(g.id);
+});
+test('todo se guarda: borradores, clientes y artículos', (t) => {
+  const { F } = nuevo(t); const ref = 'borrador-uno-1';
+  F.guardarBorrador(ref, base({ ref })); assert.equal(F.lista({}).borradores[0].total, 90100); assert.equal(F.borrador(ref).cliente.nombre, 'José Pérez');
+  const a = F.crearFactura(base({ ref })); assert.equal(F.lista({}).borradores.length, 0); assert.deepEqual(F.guardarBorrador(ref, base()), { terminado: true }); assert.equal(F.lista({}).borradores.length, 0);
+  assert.equal(F.datos().articulos[0].precio, 45050); assert.equal(F.datos().clientes[0].telefono, '(809) 555-0101');
+  F.crearFactura(base({ cliente: { nombre: 'jose perez', correo: 'j@x.com' } })); const c = F.datos().clientes; assert.equal(c.length, 1); assert.deepEqual([c[0].telefono, c[0].correo], ['(809) 555-0101', 'j@x.com']);
+  F.borrarArticulo(F.datos().articulos[0].id); F.cambiarFactura(a.id, { ...a, lineas: [...a.lineas, { nombre: 'Nuevo', cant: 1, precio: 100 }] }); assert.deepEqual(F.datos().articulos.map((x) => x.nombre), ['Nuevo'], 'lo borrado no vuelve al cambiar la factura');
+});
+test('actualizar desde la versión anterior conserva todo', async (t) => {
+  const { DatabaseSync } = require('node:sqlite'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-')); const v = new DatabaseSync(path.join(dir, 'facturas.db'));
+  v.exec(fs.readFileSync(path.join(__dirname, 'v1.sql'), 'utf8')); v.close();
+  for (const vez of [1, 2]) {
+    const s = crearServidor({ dir }); const d = s.F.datos(); const f = s.F.factura(1);
+    assert.deepEqual([f.numero, f.total, f.abono, f.token, f.creadaPor, f.tipo], [41, 90100, 100, 'tokentokentokentoken', 'Eucar', 'factura'], `vez ${vez}`);
+    assert.equal(d.siguiente.factura, 42); assert.equal(d.clientes[0].nombre, 'Ana'); assert.equal(s.db.prepare('SELECT usuario_id u FROM sesiones').get().u, 1);
+    assert.deepEqual({ ...s.db.prepare('SELECT usuario,clave,admin FROM usuarios').get() }, { usuario: 'eucar', clave: 'sal:cifrada', admin: 1 }); s.db.close();
+  }
+  assert.ok(fs.existsSync(path.join(dir, 'antes-de-v2.db')));
+});
+
+test('teléfonos con el formato (829) 340-8040', () => {
+  for (const x of ['8293408040', '829-340-8040', '829 340 8040', '1 829 340 8040', '+1 (829) 340-8040', '(829) 340-8040', '829.340.8040']) assert.equal(Hoja.telefono(x), '(829) 340-8040', x);
+  assert.equal(Hoja.telefono('8095550199 / 829-555-0123 ext. 4'), '(809) 555-0199 / (829) 555-0123 ext. 4');
+  for (const x of ['340-8040', '+34 612345678', '', '82934080401234']) assert.equal(Hoja.telefono(x), x, x);
 });

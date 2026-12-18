@@ -5,9 +5,11 @@
 **Pedido:** datos de los negocios en 8.5x11, sección de negocios, sección de artículos (con artículos escritos a mano en la factura), número general, diseño editable por negocio y uno general, logos, en la web como las otras apps.
 
 **Decisiones del constructor**
-- Una sola clave para los dos. El cliente abre solo su factura, con un enlace secreto.
+- El cliente abre solo su factura, con un enlace secreto.
 - El número se asigna al guardar. Una factura se anula; solo la anulada se puede borrar, y si era la última su número se reutiliza.
 - `public/hoja.js` arma la hoja una vez y de ahí salen pantalla, impresión y PDF.
 - El encabezado usa los datos y el diseño actuales del negocio, también en facturas viejas.
 - Sin comprobante fiscal (NCF). ITBIS apagado por defecto.
 - Node 22 sin dependencias, SQLite integrado. El PDF se hace en el equipo de quien lo pide para no cargar el servidor.
+
+**Versión 2 (18-dic-2026, pedida por Eucar):** usuario para cada persona (él administra), cotizaciones con número aparte que se convierten en una sola factura, sección de clientes, teléfonos como (829) 340-8040 y guardado automático de lo que está sin terminar, clientes, artículos, negocios y diseño.

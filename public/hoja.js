@@ -20,6 +20,8 @@
   const dinero = (c) => `${c < 0 ? '-' : ''}RD$${(Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const numero = (n) => String(n ?? '').padStart(4, '0');
   const fecha = (s) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  // (829) 340-8040. Puede haber varios en el mismo texto; lo que no tenga 10 dígitos se deja como está.
+  const telefono = (s) => String(s ?? '').replace(/(?<!\d)(?:\+?1[\s.-]*)?\(?(\d{3})\)?[\s.-]*(\d{3})[\s.-]*(\d{4})(?!\d)/g, '($1) $2-$3');
   // Las letras de la factura no traen emojis ni signos raros: se quitan para que no salgan cuadritos en el PDF.
   const limpiar = (s) => String(s ?? '').normalize('NFC').replace(/\t/g, ' ').replace(/[\u00a0\u202f]/g, ' ')
     .replace(/[^\n\x20-\x7e\u00a1-\u00ff\u0152\u0153\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac]/g, '');
@@ -77,7 +79,7 @@
     const logo = n.logo && n.logo.ancho > 0 ? n.logo : null;
     const LE = logo ? Math.min(D.logoAlto / logo.alto, 260 / logo.ancho) : 0;
     const lw = logo ? logo.ancho * LE : 0; const lh = logo ? logo.alto * LE : 0;
-    const titulo = D.titulo || 'Factura'; const num = `No. ${numero(f.numero)}`;
+    const cot = f.tipo === 'cotizacion'; const titulo = cot ? 'Cotización' : D.titulo || 'Factura'; const VENCE = cot ? 'Válida hasta' : 'Vence'; const num = `No. ${numero(f.numero)}`;
 
     function hoja() {
       P = []; paginas.push(P);
@@ -98,7 +100,7 @@
       V.lema && n.lema && [n.lema, 9.5, { c: GRIS }],
       V.rnc && n.rnc && [`RNC/Cédula: ${n.rnc}`, 9, { c: GRIS }],
       V.direccion && n.direccion && [n.direccion, 9, { c: GRIS }],
-      V.telefono && n.telefono && [`Tel.: ${n.telefono}`, 9, { c: GRIS }],
+      V.telefono && n.telefono && [`Tel.: ${telefono(n.telefono)}`, 9, { c: GRIS }],
       V.correo && n.correo && [n.correo, 9, { c: GRIS }],
       V.redes && n.redes && [n.redes, 9, { c: GRIS }],
     ].filter(Boolean);
@@ -109,7 +111,7 @@
       const fin = a === 'f' ? x + CAJA : x;
       const s = Math.min(D.modelo === 'sencilla' ? 28 : 22, 22 * CAJA / Math.max(1, medir(limpiar(titulo), 22, true)));
       txt(fin, yy + 22, s, titulo, { b: true, c: CL, a });
-      const filas = [['No.', numero(f.numero), true], ['Fecha', fecha(f.fecha)], f.vence && ['Vence', fecha(f.vence)]].filter(Boolean);
+      const filas = [['No.', numero(f.numero), true], ['Fecha', fecha(f.fecha)], f.vence && [VENCE, fecha(f.vence)]].filter(Boolean);
       let z = yy + 34;
       if (D.modelo === 'clasica') {
         rect(x, z, CAJA, filas.length * 19, { borde: CL, g: 0.9 });
@@ -128,7 +130,7 @@
         const anchoTit = A - 200;
         txt(M, y + 20, Math.min(22, 22 * anchoTit / Math.max(1, medir(limpiar(titulo), 22, true))), titulo, { b: true, c: CL });
         txt(W - M, y + 11, 13, num, { b: true, a: 'f' });
-        txt(W - M, y + 25, 9.5, `Fecha ${fecha(f.fecha)}${f.vence ? `   Vence ${fecha(f.vence)}` : ''}`, { a: 'f', c: GRIS });
+        txt(W - M, y + 25, 9.5, `Fecha ${fecha(f.fecha)}${f.vence ? `   ${VENCE} ${fecha(f.vence)}` : ''}`, { a: 'f', c: GRIS });
         y += 32;
       }
     } else {
@@ -149,14 +151,14 @@
       txt(M + 12, y + 22, Math.min(17, 17 * 200 / Math.max(1, medir(limpiar(titulo), 17, true))), titulo, { b: true, c: e });
       txt(M + A / 2, y + 21, 14, num, { b: true, c: e, a: 'm' });
       txt(W - M - 12, y + (f.vence ? 14 : 20.5), f.vence ? 9 : 10, `Fecha ${fecha(f.fecha)}`, { c: e, a: 'f' });
-      if (f.vence) txt(W - M - 12, y + 26, 9, `Vence ${fecha(f.vence)}`, { c: e, a: 'f' });
+      if (f.vence) txt(W - M - 12, y + 26, 9, `${VENCE} ${fecha(f.vence)}`, { c: e, a: 'f' });
       y += 32;
     }
     y += 8;
 
     // --- Cliente ---
     const c = f.cliente || {};
-    const det = [c.rnc && `RNC/Cédula: ${c.rnc}`, c.telefono && `Tel.: ${c.telefono}`, c.correo].filter(Boolean).join(', ');
+    const det = [c.rnc && `RNC/Cédula: ${c.rnc}`, c.telefono && `Tel.: ${telefono(c.telefono)}`, c.correo].filter(Boolean).join(', ');
     if (c.nombre || det || c.direccion) {
       const y0 = y; const q = D.modelo === 'sencilla' ? 0 : 10; const i0 = P.length;
       y += q ? 6 : 0;
@@ -333,6 +335,6 @@
   }
   const nombreArchivo = (f, n, d) => limpiar(`${d.titulo} ${numero(f.numero)} ${n.nombre}${f.cliente?.nombre ? ` ${f.cliente.nombre}` : ''}`).replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 90);
 
-  const Hoja = { calcular, estado, dinero, numero, fecha, limpiar, completar, DISENO, armar, svg, dibujar, pdf, bajar, imprimir, nombreArchivo, W, H, M };
+  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, limpiar, completar, DISENO, armar, svg, dibujar, pdf, bajar, imprimir, nombreArchivo, W, H, M };
   if (typeof module !== 'undefined' && module.exports) module.exports = Hoja; else g.Hoja = Hoja;
 })(typeof window !== 'undefined' ? window : globalThis);
