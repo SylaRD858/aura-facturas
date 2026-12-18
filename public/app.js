@@ -286,8 +286,8 @@ function avisoRestringida(que) {
   return true;
 }
 function descargar(a) {
-  if (avisoRestringida('descargar')) return; const u = Hoja.bajar(a);
-  const d = h('div', {}, 'PDF descargado. ', h('a', { href: u, target: '_blank', style: 'color:#ffe27a' }, 'Si no lo ves, ábrelo aquí')); $('#avisos').replaceChildren(d); setTimeout(() => d.remove(), 12000);
+  if (avisoRestringida('descargar')) return; const l = [].concat(a); const u = l.map(Hoja.bajar)[0];
+  const d = h('div', {}, `${l[0].type === 'application/pdf' ? 'PDF descargado' : l.length > 1 ? `${l.length} imágenes descargadas` : 'Imagen descargada'}. `, h('a', { href: u, target: '_blank', style: 'color:#ffe27a' }, 'Si no lo ves, ábrelo aquí')); $('#avisos').replaceChildren(d); setTimeout(() => d.remove(), 12000);
 }
 let alAbrir = null;
 async function abrirFactura(id, editar) {
@@ -305,7 +305,7 @@ async function abrirFactura(id, editar) {
   marco(f.tipo, h('main', { class: 'pag' },
     h('div', { class: 'linea entre' }, h('h1', {}, `${d.titulo} `, h('span', { class: 'cifra', style: 'color:var(--numero)' }, numero(f.numero)), ' ', h('span', { class: `m ${seVe(f)}`, style: 'vertical-align:4px' }, MARCA[seVe(f)])), h('a', { class: 'b chico', href: T.lista }, 'Volver')),
     h('p', { class: 'suave' }, f.creadaPor ? `Hecha por ${f.creadaPor} el ${hora(f.creada)}`.replace(/\.?$/, '.') : '', f.cambiada > f.creada && f.cambiadaPor ? ` Último cambio: ${f.cambiadaPor}, ${hora(f.cambiada)}`.replace(/\.?$/, '.') : '', f.origen && [' Sale de la ', h('a', { href: `#/factura/${f.origen.id}` }, `cotización ${numero(f.origen.numero)}`), '.']),
-    h('div', { class: 'linea' }, h('button', { class: 'b p', onclick: () => enviar(f, n, d, pdf) }, 'Enviar'), h('button', { class: 'b', onclick: (e) => { if (!avisoRestringida('imprimir')) intentar(imprimir, e.currentTarget); } }, 'Imprimir'), h('button', { class: 'b', onclick: (e) => intentar(async () => descargar(await pdf()), e.currentTarget) }, 'Descargar PDF'),
+    h('div', { class: 'linea' }, h('button', { class: 'b p', onclick: () => enviar(f, n, d, pdf, nombre) }, 'Enviar'), h('button', { class: 'b', onclick: (e) => { if (!avisoRestringida('imprimir')) intentar(imprimir, e.currentTarget); } }, 'Imprimir'), h('button', { class: 'b', onclick: (e) => intentar(async () => descargar(await pdf()), e.currentTarget) }, 'Descargar PDF'),
       esF && !f.anulada && falta > 0 && h('button', { class: 'b', onclick: pago }, 'Registrar pago'),
       !esF && !f.anulada && (f.facturada ? h('a', { class: 'b', href: `#/factura/${f.facturada.id}` }, `Ver factura ${numero(f.facturada.numero)}`) : h('a', { class: 'b am', href: `#/nueva/${id}` }, 'Hacer factura')), !f.anulada && h('a', { class: 'b', href: `#/editar/${id}` }, 'Cambiar'), esF && !f.anulada && !f.abono && !f.origen && h('button', { class: 'b', onclick: () => formulario({ titulo: 'Pasar a cotización', texto: `La factura ${numero(f.numero)} queda como cotización ${numero(G.siguiente.cotizacion)}, con los mismos datos y el mismo enlace.`, boton: 'Pasar a cotización', alEnviar: async () => { await api('POST', `factura/${id}/cotizacion`); G = await api('GET', 'datos'); avisar('Ahora es una cotización'); recargar(); } }) }, 'Pasar a cotización'), h('a', { class: 'b', href: `${T.nueva}/${id}` }, 'Duplicar')),
     h('div', { class: 'hojas', innerHTML: Hoja.svg(d, logoDe(n)) }),
@@ -313,10 +313,10 @@ async function abrirFactura(id, editar) {
       !f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Anular la ${T.una} ${numero(f.numero)}`, texto: 'Deja de contar en los totales y sale marcada como ANULADA. Puedes recuperarla después.', boton: `Anular ${T.una}`, mal: true, alEnviar: async () => { await api('POST', `factura/${id}/anular`); recargar(); } }) }, `Anular ${T.una}`),
       f.anulada && h('button', { class: 'texto', onclick: (e) => intentar(async () => { await api('POST', `factura/${id}/recuperar`); recargar(); }, e.target) }, `Recuperar ${T.una}`),
       f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Borrar la ${T.una} ${numero(f.numero)}`, texto: 'Se borra para siempre. Si es la última, su número se vuelve a usar.', boton: 'Borrar para siempre', mal: true, alEnviar: async () => { await api('DELETE', `factura/${id}`); G = await api('GET', 'datos'); ir(T.lista); } }) }, 'Borrar para siempre'))));
-  if (luego === 'imprimir' && !avisoRestringida('imprimir')) intentar(imprimir); if (luego === 'enviar') enviar(f, n, d, pdf);
+  if (luego === 'imprimir' && !avisoRestringida('imprimir')) intentar(imprimir); if (luego === 'enviar') enviar(f, n, d, pdf, nombre);
 }
 
-async function enviar(f, n, d, pdf) {
+async function enviar(f, n, d, pdf, nombre) {
   let url;
   // El enlace y el PDF se preparan al abrir: el teléfono solo deja compartir justo al tocar el botón.
   const enlace = api('POST', `factura/${f.id}/enlace`).then((r) => { url = `${location.origin}/f/${r.token}`; return url; });
@@ -326,10 +326,21 @@ async function enviar(f, n, d, pdf) {
   const err = h('p', { class: 'error', role: 'alert' });
   const comp = h('button', { type: 'button', class: 'b p', disabled: true }, 'Preparando el PDF…');
   const comparte = h('button', { type: 'button', class: 'b', hidden: true }, 'Compartir el PDF');
+  const iComp = h('button', { type: 'button', class: 'b', disabled: true }, 'Preparando la imagen…'); const iBaja = h('button', { type: 'button', class: 'b', hidden: true }, 'Descargar la imagen');
   const bWa = h('a', { class: 'b', target: '_blank', rel: 'noopener', 'aria-disabled': 'true' }, wa ? `WhatsApp a ${telefono(f.cliente.telefono)}` : 'WhatsApp con enlace'); const bCo = h('a', { class: 'b' }, f.cliente.correo ? `Correo a ${f.cliente.correo}` : 'Correo'); const bCop = h('button', { type: 'button', class: 'b', disabled: true, onclick: () => copiar(url) }, 'Copiar enlace');
   const dlg = ventana((cerrar) => h('form', { onsubmit: (e) => e.preventDefault() }, h('h2', {}, `Enviar ${t} ${numero(f.numero)}`),
-    h('div', { class: 'envios' }, comp, comparte, bWa, bCo, bCop), h('p', { class: 'suave' }, 'WhatsApp y correo llevan un enlace donde el cliente ve, imprime o descarga este documento, sin clave.'), err, h('div', { class: 'pie' }, h('button', { type: 'button', class: 'b', onclick: cerrar }, 'Cerrar'))));
+    h('div', { class: 'envios' }, comp, comparte, iComp, iBaja, bWa, bCo, bCop), h('p', { class: 'suave' }, 'WhatsApp y correo llevan un enlace donde el cliente ve, imprime o descarga este documento, sin clave.'), err, h('div', { class: 'pie' }, h('button', { type: 'button', class: 'b', onclick: cerrar }, 'Cerrar'))));
   enlace.then(() => { bWa.href = `https://wa.me/${wa}?text=${encodeURIComponent(msj())}`; bWa.removeAttribute('aria-disabled'); bCo.href = `mailto:${encodeURIComponent(f.cliente.correo || '')}?subject=${encodeURIComponent(`${d.titulo} No. ${numero(f.numero)} de ${n.nombre}`)}&body=${encodeURIComponent(msj())}`; bCop.disabled = false; }).catch((e) => { err.textContent = e.message; });
+  const puedeCon = (x) => !!navigator.canShare?.({ files: x }); const compartirCon = (x) => navigator.share({ files: x }).catch((e) => { if (e.name !== 'AbortError') descargar(x); });
+  Hoja.imagenes(d, logoDe(n), nombre).then((im) => {
+    const tactil = matchMedia('(pointer: coarse)').matches; const s = im.length > 1 ? 'las imágenes' : 'la imagen'; iComp.disabled = false;
+    if (tactil && puedeCon(im)) { iComp.textContent = `Compartir ${s}`; iComp.onclick = () => compartirCon(im); return; }
+    const bajarla = () => { dlg.close(); descargar(im); };
+    if (im.length === 1 && navigator.clipboard?.write && window.ClipboardItem) {
+      iComp.textContent = 'Copiar la imagen'; iComp.onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': im[0] })]); dlg.close(); avisar('Imagen copiada. Pégala en el chat con Ctrl+V.'); } catch { bajarla(); } };
+      iBaja.hidden = false; iBaja.onclick = bajarla;
+    } else { iComp.textContent = `Descargar ${s}`; iComp.onclick = bajarla; }
+  }).catch((e) => { iComp.textContent = 'Imagen no disponible'; err.textContent = e.message; });
   try {
     const a = await pdf(); if (!dlg.isConnected) return;
     const puede = !!navigator.canShare?.({ files: [a] }); const tactil = matchMedia('(pointer: coarse)').matches; comp.disabled = false;

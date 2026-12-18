@@ -358,6 +358,32 @@
     });
     return new File([doc.output('blob')], `${nombre}.pdf`, { type: 'application/pdf' });
   }
+  // Una imagen PNG por hoja, dibujada con las mismas piezas que el PDF.
+  async function imagenes(d, logoUrl, nombre) {
+    let logo = null;
+    if (logoUrl && d.paginas.some((p) => p.some((e) => e.t === 'img'))) { logo = new Image(); logo.src = logoUrl; await logo.decode().catch(() => { throw new Error('No se pudo cargar el logo. Revisa tu internet e inténtalo otra vez.'); }); }
+    const E = 2.6; const out = [];
+    for (const [i, p] of d.paginas.entries()) {
+      const c = document.createElement('canvas'); c.width = Math.round(W * E); c.height = Math.round(H * E);
+      const x = c.getContext('2d'); x.scale(E, E); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high'; if ('fontKerning' in x) x.fontKerning = 'none';
+      const letra = (v, s, b, color, a, px, py) => { x.font = `${b ? 700 : 400} ${s}px "Hoja-${d.letra}"`; x.fillStyle = color; x.textAlign = { i: 'left', m: 'center', f: 'right' }[a]; x.fillText(v, px, py); };
+      for (const e of p) {
+        x.save(); x.globalAlpha = e.op || 1;
+        if (e.t === 'txt') { if (e.rot) { x.translate(e.x, e.y); x.rotate(-e.rot * Math.PI / 180); letra(e.v, e.s, e.b, e.c, e.a, 0, 0); } else letra(e.v, e.s, e.b, e.c, e.a, e.x, e.y); }
+        else if (e.t === 'lin') { x.strokeStyle = e.c; x.lineWidth = e.g; x.beginPath(); x.moveTo(e.x1, e.y1); x.lineTo(e.x2, e.y2); x.stroke(); }
+        else if (e.t === 'rect') { if (e.fill) { x.fillStyle = e.fill; x.fillRect(e.x, e.y, e.w, e.h); } if (e.borde) { x.strokeStyle = e.borde; x.lineWidth = e.g; x.strokeRect(e.x, e.y, e.w, e.h); } }
+        else if (e.t === 'sello') {
+          x.translate(e.cx, e.cy); x.rotate(-e.rot * Math.PI / 180); x.strokeStyle = e.c;
+          for (const [m, g2, q] of [[0, 2, 6], [3.5, 0.75, 3.5]]) { x.lineWidth = g2; x.beginPath(); x.roundRect(-e.w / 2 + m, -e.h / 2 + m, e.w - m * 2, e.h - m * 2, q); x.stroke(); }
+          letra(e.l1, 17, true, e.c, 'm', 0, e.l2 ? 2.5 : 6); if (e.l2) letra(e.l2, 8.5, true, e.c, 'm', 0, 13.5);
+        } else if (logo) x.drawImage(logo, e.x, e.y, e.w, e.h);
+        x.restore();
+      }
+      const b = await new Promise((r) => c.toBlob(r, 'image/png')); if (!b) throw new Error('No se pudo preparar la imagen.');
+      out.push(new File([b], `${nombre}${d.paginas.length > 1 ? ` hoja ${i + 1}` : ''}.png`, { type: 'image/png' }));
+    }
+    return out;
+  }
   function bajar(archivo) {
     const u = URL.createObjectURL(archivo); const a = document.createElement('a');
     a.href = u; a.download = archivo.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 300000); return u;
@@ -375,6 +401,6 @@
   }
   const nombreArchivo = (f, n, d) => limpiar(`${d.titulo} ${numero(f.numero)} ${n.nombre}${f.cliente?.nombre ? ` ${f.cliente.nombre}` : ''}`).replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 90);
 
-  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, limpiar, completar, DISENO, armar, svg, dibujar, pdf, bajar, restringida, imprimir, nombreArchivo, W, H, M };
+  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, limpiar, completar, DISENO, armar, svg, dibujar, pdf, imagenes, bajar, restringida, imprimir, nombreArchivo, W, H, M };
   if (typeof module !== 'undefined' && module.exports) module.exports = Hoja; else g.Hoja = Hoja;
 })(typeof window !== 'undefined' ? window : globalThis);
