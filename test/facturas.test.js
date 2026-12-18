@@ -140,3 +140,32 @@ test('pasar una factura a cotización y fecha de pago', (t) => {
   const b = F.crearFactura(base({ origen: a.id })); assert.equal(b.numero, 1); assert.throws(() => F.aCotizacion(b.id), /salió de una cotización/);
   const p = F.abonar(b.id, { abono: b.total, cambiada: b.cambiada }); assert.match(p.pagada, /^\d{4}-\d\d-\d\d$/); assert.equal(F.abonar(b.id, { abono: 0, cambiada: p.cambiada }).pagada, '');
 });
+
+test('servicios mensuales: facturas solas en su fecha y adelantos', (t) => {
+  let hoy = '2026-12-18'; const { F } = nuevo(t, { hoy: () => hoy }); const todas = () => F.lista({}).facturas.map((f) => F.factura(f.id)).reverse(); const ms = () => F.datos().mensualidades;
+  assert.deepEqual(['Pago de diciembre', 'Pago', 'Pago de mes de diciembre de 2026', 'Cámaras'].map((n) => Hoja.lineaMes(n, '2027-01')), ['Pago de enero 2027', 'Pago de enero 2027', 'Pago de enero 2027', 'Cámaras de enero 2027']);
+  assert.deepEqual([Hoja.diaDeCobro('2027-02', 31), Hoja.diaDeCobro('2028-02', 30), Hoja.masMeses('2026-12', 1), Hoja.masMeses('2027-01', -1)], ['2027-02-28', '2028-02-29', '2027-01', '2026-12']);
+  const a = F.guardarArticulo(0, { nombre: 'Pago de diciembre', precio: 100000, mensual: true }); const b = F.guardarArticulo(0, { nombre: 'Monitoreo', precio: 50000, mensual: true });
+  assert.equal(F.guardarMensualidad(0, { cliente: 'Ana', telefono: '8295550000', articulo: a.id, negocio: 1, desde: '2026-12-31', plazo: 5 }).hechas, 0);
+  assert.throws(() => F.guardarMensualidad(0, { cliente: 'ana', articulo: a.id, negocio: 1, desde: '2026-12-31' }), /ya tiene/); assert.throws(() => F.guardarMensualidad(0, { cliente: 'Luis', articulo: a.id, negocio: 1, desde: '2026-11-30' }), /mes pasado/);
+  F.guardarMensualidad(0, { cliente: 'Ana', articulo: b.id, negocio: 1, desde: '2026-12-31', precio: 40000 });
+  hoy = '2026-12-30'; assert.equal(F.generar(), 0); hoy = '2026-12-31'; assert.equal(F.generar(), 1); assert.equal(F.generar(), 0, 'no repite');
+  let f = todas()[0]; assert.deepEqual([f.lineas.map((l) => l.nombre), f.total, f.fecha, f.vence, f.cliente.telefono, f.sola], [['Pago de diciembre 2026', 'Monitoreo de diciembre 2026'], 140000, '2026-12-31', '2027-01-05', '(829) 555-0000', true]);
+  assert.equal(F.lista({}).porEnviar.length, 1); F.enviada(f.id); assert.equal(F.lista({}).porEnviar.length, 0); assert.equal(F.datos().articulos.length, 2, 'los meses no se guardan como artículos');
+  assert.equal(ms()[0].debe, 140000); assert.throws(() => F.aCotizacion(f.id), /mensual/); assert.throws(() => F.borrarArticulo(a.id), /1 cliente/); assert.throws(() => F.borrarCliente(1), /mensual/); assert.throws(() => F.quitarNegocio(1, true), /mensuales/);
+  // adelanto de 3 meses
+  const m = ms()[0]; assert.throws(() => F.adelantar(m.id, { meses: 3, abono: 300001 }), /elige más meses/); const ad = F.adelantar(m.id, { meses: 3, abono: 300000, proximo: m.proximo });
+  assert.deepEqual([ad.estado, ad.lineas.map((l) => l.nombre), ad.pagada], ['pagada', ['Pago de enero 2027', 'Pago de febrero 2027', 'Pago de marzo 2027'], '2026-12-31']); assert.deepEqual([ms()[0].adelantado, ms()[0].proxima], ['2027-03', '2027-04-30']); assert.throws(() => F.adelantar(m.id, { meses: 1, abono: 1, proximo: m.proximo }), /otro equipo/);
+  const editada = F.cambiarFactura(ad.id, { ...ad, nota: 'Gracias' }); assert.equal(editada.mensual.length, 3);
+  // el servidor estuvo apagado enero y febrero: solo el otro servicio se pone al día
+  hoy = '2027-03-01'; assert.equal(F.generar(), 2); assert.deepEqual(todas().slice(-2).map((x) => [x.fecha, x.lineas.length, x.total]), [['2027-01-31', 1, 40000], ['2027-02-28', 1, 40000]]);
+  // anular el adelanto: marzo, que no ha llegado, vuelve a cobrarse; enero y febrero no
+  F.anular(ad.id, true); assert.equal(ms()[0].proximo, '2027-03'); F.anular(ad.id, false); assert.equal(ms()[0].proximo, '2027-04'); F.anular(ad.id, true); hoy = '2027-03-31'; F.generar(); assert.deepEqual(todas().at(-1).lineas.map((l) => l.nombre), ['Pago de marzo 2027', 'Monitoreo de marzo 2027']); assert.throws(() => F.anular(ad.id, false), /marzo 2027 ya se cobró/);
+  // adelanto incompleto: queda balance con fecha
+  const p = F.adelantar(m.id, { meses: 1, abono: 30000 }); assert.deepEqual([p.estado, p.vence, p.total - p.abono], ['abonada', '2027-04-30', 70000]);
+  // pausa
+  F.pausarMensualidad(ms()[1].id, false); hoy = '2027-06-15'; F.generar(); const n = F.lista({}).n; F.pausarMensualidad(ms()[1].id, true); assert.equal(ms()[1].proxima, '2027-06-30'); assert.equal(F.lista({}).n, n);
+  // precio del artículo y cambio de día
+  F.guardarArticulo(a.id, { ...a, precio: 120000 }); assert.equal(ms()[0].cobra, 120000); assert.equal(F.guardarMensualidad(ms()[0].id, { articulo: a.id, negocio: 1, dia: 10, plazo: '' }).hechas, 1); f = todas().at(-1); assert.deepEqual([f.fecha, f.total, f.vence], ['2027-06-10', 120000, '']);
+  F.quitarMensualidad(ms()[0].id); assert.equal(ms().length, 1);
+});

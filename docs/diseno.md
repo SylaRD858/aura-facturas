@@ -15,3 +15,5 @@
 **Versión 2 (18-dic-2026, pedida por Eucar):** usuario para cada persona (él administra), cotizaciones con número aparte que se convierten en una sola factura, sección de clientes, teléfonos como (829) 340-8040 y guardado automático de lo que está sin terminar, clientes, artículos, negocios y diseño.
 
 **Versión 2.1:** sello del estado en la hoja (se apaga en Diseño), cotizaciones válidas 15 días si no se cambia, paso de factura a cotización y aviso cuando la pestaña bloquea descargas.
+
+**Servicios mensuales (18-dic-2026, pedidos por Eucar):** un artículo se marca como mensual y se le pone a un cliente con fecha, precio y plazo. El servidor crea la factura en su día ("Pago de diciembre 2026") revisando cada 10 minutos; si estuvo apagado, se pone al día. El mismo cliente, negocio y día van en una sola factura. El adelanto hace una factura con los meses cubiertos y mueve el próximo cobro. Anular devuelve solo los meses que no han llegado. Enviar sigue siendo a mano: la lista "Mensualidades por enviar" lo recuerda.

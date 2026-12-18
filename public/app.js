@@ -137,13 +137,13 @@ async function entrar() {
 
 const CREAR = () => [h('a', { href: '#/cotizar', class: 'b' }, 'Hacer cotización'), h('a', { href: '#/nueva', class: 'b am' }, 'Hacer factura')];
 function marco(actual, contenido, editando) {
-  const a = (hr, txt, k, c) => h('a', { href: hr, class: c || '', 'aria-current': k === actual || (c === 'solo-tel' && ['articulos', 'negocios', 'ajustes'].includes(actual)) ? 'page' : null }, txt);
+  const a = (hr, txt, k, c) => h('a', { href: hr, class: c || '', 'aria-current': k === actual || (c === 'solo-tel' && ['mensualidades', 'articulos', 'negocios', 'ajustes'].includes(actual)) ? 'page' : null }, txt);
   app.replaceChildren(h('div', { class: `marco ${editando ? 'editando' : ''}` },
-    h('nav', { class: 'barra' }, h('img', { src: '/logo.svg', alt: '' }), a('#/', 'Facturas', 'factura'), a('#/cotizaciones', 'Cotizaciones', 'cotizacion'), a('#/clientes', 'Clientes', 'clientes'), a('#/articulos', 'Artículos', 'articulos', 'no-tel'), a('#/negocios', 'Negocios', 'negocios', 'no-tel'), a('#/ajustes', 'Ajustes', 'ajustes', 'no-tel'), a('#/mas', 'Más', 'mas', 'solo-tel')),
+    h('nav', { class: 'barra' }, h('img', { src: '/logo.svg', alt: '' }), a('#/', 'Facturas', 'factura'), a('#/cotizaciones', 'Cotizaciones', 'cotizacion'), a('#/clientes', 'Clientes', 'clientes'), a('#/mensualidades', 'Mensualidades', 'mensualidades', 'no-tel'), a('#/articulos', 'Artículos', 'articulos', 'no-tel'), a('#/negocios', 'Negocios', 'negocios', 'no-tel'), a('#/ajustes', 'Ajustes', 'ajustes', 'no-tel'), a('#/mas', 'Más', 'mas', 'solo-tel')),
     contenido));
   scrollTo(0, 0);
 }
-function verMas() { marco('mas', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Más'), h('div', { class: 'reg' }, [['articulos', 'Artículos'], ['negocios', 'Negocios y diseño'], ['ajustes', 'Ajustes y usuarios']].map(([k, t]) => h('a', { class: 'f uno', href: `#/${k}` }, h('b', {}, t)))))); }
+function verMas() { marco('mas', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Más'), h('div', { class: 'reg' }, [['mensualidades', 'Mensualidades y adelantos'], ['articulos', 'Artículos y servicios'], ['negocios', 'Negocios y diseño'], ['ajustes', 'Ajustes y usuarios']].map(([k, t]) => h('a', { class: 'f uno', href: `#/${k}` }, h('b', {}, t)))))); }
 let rutaActual = '';
 function ruta() {
   if (!G) { puerta(); return; }
@@ -152,7 +152,7 @@ function ruta() {
   }
   const salir = alSalir; alSalir = null; sucio = false; rutaActual = location.hash; document.querySelectorAll('dialog').forEach((d) => d.close()); document.querySelectorAll('.sug').forEach((d) => d.remove());
   const [, a, b] = location.hash.split('/');
-  const ir = { '': () => verLista('factura'), cotizaciones: () => verLista('cotizacion'), nueva: () => editor(null, { tipo: 'factura', copiaDe: +b }), cotizar: () => editor(null, { tipo: 'cotizacion', copiaDe: +b }), borrador: () => editor(null, { ref: b }), editar: () => abrirFactura(+b, true), factura: () => abrirFactura(+b), clientes: verClientes, articulos: verArticulos, negocios: verNegocios, negocio: () => editarNegocio(b === 'nuevo' ? null : negocioDe(+b)), diseno: () => editarNegocio('general'), ajustes: verAjustes, mas: verMas }[a || ''] || (() => verLista('factura'));
+  const ir = { '': () => verLista('factura'), cotizaciones: () => verLista('cotizacion'), nueva: () => editor(null, { tipo: 'factura', copiaDe: +b }), cotizar: () => editor(null, { tipo: 'cotizacion', copiaDe: +b }), borrador: () => editor(null, { ref: b }), editar: () => abrirFactura(+b, true), factura: () => abrirFactura(+b), clientes: verClientes, mensualidades: verMensualidades, articulos: verArticulos, negocios: verNegocios, negocio: () => editarNegocio(b === 'nuevo' ? null : negocioDe(+b)), diseno: () => editarNegocio('general'), ajustes: verAjustes, mas: verMas }[a || ''] || (() => verLista('factura'));
   intentar(async () => { await salir?.(); return ir(); });
 }
 addEventListener('hashchange', ruta);
@@ -177,6 +177,8 @@ async function verLista(tipo) {
     const r = await api('GET', `facturas?${new URLSearchParams({ tipo, ...filtro, desde: n })}`); if (v !== vez) return;
     if (!seguir) sin.replaceChildren(...(r.borradores.length ? [h('div', { class: 'sin' }, h('h2', {}, 'Sin terminar'), h('div', { class: 'reg' }, r.borradores.map((x) => h('div', { class: 'bor' }, h('a', { href: `#/borrador/${x.ref}` }, h('b', {}, x.cliente || x.primero || 'Sin cliente'), h('span', { class: 'sub' }, `${negocioDe(x.negocio)?.nombre || ''}, ${dinero(x.total)}. ${x.quien ? `${x.quien}, ` : ''}${hora(x.cambiada)}`)), h('a', { class: 'b chico', href: `#/borrador/${x.ref}` }, 'Seguir'),
       h('button', { class: 'x', title: 'Descartar', 'aria-label': 'Descartar', onclick: () => formulario({ titulo: `¿Descartar esta ${T.una} sin terminar?`, texto: 'Se borra lo que escribiste.', boton: 'Descartar', mal: true, alEnviar: async () => { await api('DELETE', `borrador/${x.ref}`); cargar(); } }) }, '×')))))] : []));
+    if (!seguir && r.porEnviar.length) sin.prepend(h('div', { class: 'sin' }, h('h2', {}, 'Mensualidades por enviar'), h('div', { class: 'reg' }, r.porEnviar.map((x) => h('div', { class: 'bor env' }, h('a', { href: `#/factura/${x.id}` }, h('b', {}, `${numero(x.numero)}  ${x.cliente}`), h('span', { class: 'sub' }, `${x.primero}. ${dinero(x.total)}`)),
+      h('button', { class: 'b chico am', onclick: () => { alAbrir = 'enviar'; ir(`#/factura/${x.id}`); } }, 'Enviar'), h('button', { class: 'x', title: 'Ya la envié', 'aria-label': 'Ya la envié', onclick: (e) => intentar(async () => { await api('POST', `factura/${x.id}/enviada`); cargar(); }, e.currentTarget) }, '✓'))))));
     const filas = r.facturas.map((f) => h('a', { class: 'f', href: `#/factura/${f.id}` }, h('span', { class: 'n cifra' }, numero(f.numero)),
       h('span', { class: 'q' }, h('b', {}, f.cliente || f.primero), h('span', { class: 'sub' }, `${negocioDe(f.negocio)?.nombre || ''}${f.cliente ? `, ${f.primero}` : ''}`)),
       h('span', { class: 'fe cifra' }, fecha(f.fecha)), h('span', { class: 't cifra' }, dinero(f.total)), h('span', { class: 'e' }, h('span', { class: `m ${seVe(f)}` }, MARCA[seVe(f)]))));
@@ -237,7 +239,7 @@ async function editor(f, { tipo, copiaDe, ref } = {}) {
       const det = h('textarea', { rows: 2, value: l.detalle, placeholder: 'Medidas, colores, horas, lugar…', 'aria-label': 'Detalle', maxLength: 1000, hidden: !l.detalle, oninput: (e) => { l.detalle = e.target.value; cambio(); } });
       const bDet = h('button', { type: 'button', class: 'texto', hidden: !!l.detalle, onclick: () => { det.hidden = false; bDet.hidden = true; det.focus(); } }, 'Agregar detalle');
       sugerir(nom, (txt) => { const p = norm(txt).split(/\s+/).filter(Boolean); return G.articulos.filter((a) => (!a.negocio || a.negocio === f.negocio) && p.every((x) => norm(a.nombre).includes(x)) && !(a.nombre === txt && a.precio === l.precio)).map((a) => ({ ...a, lado: dinero(a.precio) })); },
-        (a) => { Object.assign(l, { nombre: a.nombre, detalle: a.detalle, precio: a.precio }); lineas([i, 'cant']); cambio(); });
+        (a) => { Object.assign(l, { nombre: a.mensual ? Hoja.lineaMes(a.nombre, f.fecha.slice(0, 7) || hoy().slice(0, 7)) : a.nombre, detalle: a.detalle, precio: a.precio }); lineas([i, 'cant']); cambio(); });
       const sig = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (i === f.lineas.length - 1) { if (l.nombre.trim()) { f.lineas.push(vacia()); lineas([i + 1, 'nom']); cambio(); } } else cajaL.querySelectorAll('.nom')[i + 1].focus(); };
       nom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); cant.focus(); } }); cant.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pre.focus(); } }); pre.addEventListener('keydown', sig);
       pon(); if (foco?.[0] === i) setTimeout(() => (foco[1] === 'cant' ? cant : nom).focus());
@@ -300,24 +302,24 @@ async function abrirFactura(id, editar) {
   const abonar = (abono) => api('POST', `factura/${id}/abono`, { abono, cambiada: f.cambiada });
   const falta = f.total - f.abono;
   const pago = () => formulario({ titulo: 'Registrar pago', texto: `Falta ${dinero(falta)}.`, boton: 'Guardar pago', campos: campo('Cuánto pagó ahora', { name: 'monto', inputMode: 'decimal', required: true, value: deCentavos(falta) }),
-    alEnviar: async (c) => { const m = aCentavos(c.monto.value); if (!m) throw new Error('Escribe cuánto pagó.'); if (m > falta) throw new Error(`Solo falta ${dinero(falta)}.`); await abonar(f.abono + m); avisar('Pago guardado'); recargar(); } });
+    alEnviar: async (c) => { const m = aCentavos(c.monto.value); if (!m) throw new Error('Escribe cuánto pagó.'); if (m > falta) throw new Error(`Solo falta ${dinero(falta)}.`); await abonar(f.abono + m); avisar('Pago guardado'); G = await api('GET', 'datos'); recargar(); } });
   const corregir = () => formulario({ titulo: 'Corregir lo pagado', texto: `El total de la factura es ${dinero(f.total)}.`, boton: 'Guardar', campos: campo('Pagado en total', { name: 'monto', inputMode: 'decimal', value: deCentavos(f.abono), placeholder: '0.00' }), alEnviar: async (c) => { await abonar(aCentavos(c.monto.value)); recargar(); } });
   marco(f.tipo, h('main', { class: 'pag' },
     h('div', { class: 'linea entre' }, h('h1', {}, `${d.titulo} `, h('span', { class: 'cifra', style: 'color:var(--numero)' }, numero(f.numero)), ' ', h('span', { class: `m ${seVe(f)}`, style: 'vertical-align:4px' }, MARCA[seVe(f)])), h('a', { class: 'b chico', href: T.lista }, 'Volver')),
-    h('p', { class: 'suave' }, f.creadaPor ? `Hecha por ${f.creadaPor} el ${hora(f.creada)}`.replace(/\.?$/, '.') : '', f.cambiada > f.creada && f.cambiadaPor ? ` Último cambio: ${f.cambiadaPor}, ${hora(f.cambiada)}`.replace(/\.?$/, '.') : '', f.origen && [' Sale de la ', h('a', { href: `#/factura/${f.origen.id}` }, `cotización ${numero(f.origen.numero)}`), '.']),
+    h('p', { class: 'suave' }, f.sola ? 'Se hizo sola por su servicio mensual.' : f.creadaPor ? `Hecha por ${f.creadaPor} el ${hora(f.creada)}`.replace(/\.?$/, '.') : '', f.cambiada > f.creada && f.cambiadaPor ? ` Último cambio: ${f.cambiadaPor}, ${hora(f.cambiada)}`.replace(/\.?$/, '.') : '', f.origen && [' Sale de la ', h('a', { href: `#/factura/${f.origen.id}` }, `cotización ${numero(f.origen.numero)}`), '.']),
     h('div', { class: 'linea' }, h('button', { class: 'b p', onclick: () => enviar(f, n, d, pdf, nombre) }, 'Enviar'), h('button', { class: 'b', onclick: (e) => { if (!avisoRestringida('imprimir')) intentar(imprimir, e.currentTarget); } }, 'Imprimir'), h('button', { class: 'b', onclick: (e) => intentar(async () => descargar(await pdf()), e.currentTarget) }, 'Descargar PDF'),
       esF && !f.anulada && falta > 0 && h('button', { class: 'b', onclick: pago }, 'Registrar pago'),
-      !esF && !f.anulada && (f.facturada ? h('a', { class: 'b', href: `#/factura/${f.facturada.id}` }, `Ver factura ${numero(f.facturada.numero)}`) : h('a', { class: 'b am', href: `#/nueva/${id}` }, 'Hacer factura')), !f.anulada && h('a', { class: 'b', href: `#/editar/${id}` }, 'Cambiar'), esF && !f.anulada && !f.abono && !f.origen && h('button', { class: 'b', onclick: () => formulario({ titulo: 'Pasar a cotización', texto: `La factura ${numero(f.numero)} queda como cotización ${numero(G.siguiente.cotizacion)}, con los mismos datos y el mismo enlace.`, boton: 'Pasar a cotización', alEnviar: async () => { await api('POST', `factura/${id}/cotizacion`); G = await api('GET', 'datos'); avisar('Ahora es una cotización'); recargar(); } }) }, 'Pasar a cotización'), h('a', { class: 'b', href: `${T.nueva}/${id}` }, 'Duplicar')),
+      !esF && !f.anulada && (f.facturada ? h('a', { class: 'b', href: `#/factura/${f.facturada.id}` }, `Ver factura ${numero(f.facturada.numero)}`) : h('a', { class: 'b am', href: `#/nueva/${id}` }, 'Hacer factura')), !f.anulada && h('a', { class: 'b', href: `#/editar/${id}` }, 'Cambiar'), esF && !f.anulada && !f.abono && !f.origen && !f.mensual && h('button', { class: 'b', onclick: () => formulario({ titulo: 'Pasar a cotización', texto: `La factura ${numero(f.numero)} queda como cotización ${numero(G.siguiente.cotizacion)}, con los mismos datos y el mismo enlace.`, boton: 'Pasar a cotización', alEnviar: async () => { await api('POST', `factura/${id}/cotizacion`); G = await api('GET', 'datos'); avisar('Ahora es una cotización'); recargar(); } }) }, 'Pasar a cotización'), h('a', { class: 'b', href: `${T.nueva}/${id}` }, 'Duplicar')),
     h('div', { class: 'hojas', innerHTML: Hoja.svg(d, logoDe(n)) }),
     h('div', { class: 'linea', style: 'gap:22px' }, !f.anulada && f.abono > 0 && h('button', { class: 'texto', onclick: corregir }, 'Corregir lo pagado'),
-      !f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Anular la ${T.una} ${numero(f.numero)}`, texto: 'Deja de contar en los totales y sale marcada como ANULADA. Puedes recuperarla después.', boton: `Anular ${T.una}`, mal: true, alEnviar: async () => { await api('POST', `factura/${id}/anular`); recargar(); } }) }, `Anular ${T.una}`),
-      f.anulada && h('button', { class: 'texto', onclick: (e) => intentar(async () => { await api('POST', `factura/${id}/recuperar`); recargar(); }, e.target) }, `Recuperar ${T.una}`),
+      !f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Anular la ${T.una} ${numero(f.numero)}`, texto: `Deja de contar en los totales y sale marcada como ANULADA. Puedes recuperarla después.${f.mensual ? ' Si cobra meses que todavía no llegan, esos se volverán a facturar en su fecha.' : ''}`, boton: `Anular ${T.una}`, mal: true, alEnviar: async () => { await api('POST', `factura/${id}/anular`); G = await api('GET', 'datos'); recargar(); } }) }, `Anular ${T.una}`),
+      f.anulada && h('button', { class: 'texto', onclick: (e) => intentar(async () => { await api('POST', `factura/${id}/recuperar`); G = await api('GET', 'datos'); recargar(); }, e.target) }, `Recuperar ${T.una}`),
       f.anulada && h('button', { class: 'texto mal', onclick: () => formulario({ titulo: `Borrar la ${T.una} ${numero(f.numero)}`, texto: 'Se borra para siempre. Si es la última, su número se vuelve a usar.', boton: 'Borrar para siempre', mal: true, alEnviar: async () => { await api('DELETE', `factura/${id}`); G = await api('GET', 'datos'); ir(T.lista); } }) }, 'Borrar para siempre'))));
   if (luego === 'imprimir' && !avisoRestringida('imprimir')) intentar(imprimir); if (luego === 'enviar') enviar(f, n, d, pdf, nombre);
 }
 
 async function enviar(f, n, d, pdf, nombre) {
-  let url;
+  let url; const marcar = () => { if (!f.enviada) { f.enviada = true; api('POST', `factura/${f.id}/enviada`).catch(() => { f.enviada = false; }); } };
   // El enlace y el PDF se preparan al abrir: el teléfono solo deja compartir justo al tocar el botón.
   const enlace = api('POST', `factura/${f.id}/enlace`).then((r) => { url = `${location.origin}/f/${r.token}`; return url; });
   const tel = (f.cliente.telefono || '').split(/[\/,;]|\s[oy]\s/)[0].replace(/\D/g, ''); const wa = tel.length === 10 ? `1${tel}` : tel.length > 10 ? tel : '';
@@ -328,7 +330,7 @@ async function enviar(f, n, d, pdf, nombre) {
   const comparte = h('button', { type: 'button', class: 'b', hidden: true }, 'Compartir el PDF');
   const iComp = h('button', { type: 'button', class: 'b', disabled: true }, 'Preparando la imagen…'); const iBaja = h('button', { type: 'button', class: 'b', hidden: true }, 'Descargar la imagen');
   const bWa = h('a', { class: 'b', target: '_blank', rel: 'noopener', 'aria-disabled': 'true' }, wa ? `WhatsApp a ${telefono(f.cliente.telefono)}` : 'WhatsApp con enlace'); const bCo = h('a', { class: 'b' }, f.cliente.correo ? `Correo a ${f.cliente.correo}` : 'Correo'); const bCop = h('button', { type: 'button', class: 'b', disabled: true, onclick: () => copiar(url) }, 'Copiar enlace');
-  const dlg = ventana((cerrar) => h('form', { onsubmit: (e) => e.preventDefault() }, h('h2', {}, `Enviar ${t} ${numero(f.numero)}`),
+  const dlg = ventana((cerrar) => h('form', { onsubmit: (e) => e.preventDefault(), onclick: (e) => { if (e.target.closest('.envios .b')) marcar(); } }, h('h2', {}, `Enviar ${t} ${numero(f.numero)}`),
     h('div', { class: 'envios' }, comp, comparte, iComp, iBaja, bWa, bCo, bCop), h('p', { class: 'suave' }, 'WhatsApp y correo llevan un enlace donde el cliente ve, imprime o descarga este documento, sin clave.'), err, h('div', { class: 'pie' }, h('button', { type: 'button', class: 'b', onclick: cerrar }, 'Cerrar'))));
   enlace.then(() => { bWa.href = `https://wa.me/${wa}?text=${encodeURIComponent(msj())}`; bWa.removeAttribute('aria-disabled'); bCo.href = `mailto:${encodeURIComponent(f.cliente.correo || '')}?subject=${encodeURIComponent(`${d.titulo} No. ${numero(f.numero)} de ${n.nombre}`)}&body=${encodeURIComponent(msj())}`; bCop.disabled = false; }).catch((e) => { err.textContent = e.message; });
   const puedeCon = (x) => !!navigator.canShare?.({ files: x }); const compartirCon = (x) => navigator.share({ files: x }).catch((e) => { if (e.name !== 'AbortError') descargar(x); });
@@ -352,17 +354,23 @@ async function enviar(f, n, d, pdf, nombre) {
 // --- Artículos ---
 function verArticulos() {
   let q = ''; const reg = h('div', { class: 'reg' });
-  const editar = (a) => formulario({ titulo: a ? 'Cambiar artículo' : 'Agregar artículo', boton: 'Guardar artículo',
+  const editar = (a) => {
+    const chk = h('input', { type: 'checkbox', checked: !!a?.mensual, onchange: () => ver() }); const mens = h('label', { class: 'chk' }, chk, 'Es un servicio que se cobra cada mes'); const nota = h('div', { class: 'suave' });
+    const ver = () => { const n = nota.closest('form')?.elements.nombre.value ?? a?.nombre ?? ''; nota.hidden = !chk.checked; nota.replaceChildren(`En la factura saldrá: ${Hoja.lineaMes(n || 'Pago', hoy().slice(0, 7))}`, a?.mensual ? h('div', {}, h('button', { type: 'button', class: 'texto', onclick: (e) => { e.target.closest('dialog').close(); dialogoMensual(null, { articulo: a.id }, verArticulos); } }, 'Agregárselo a un cliente')) : ''); };
+    const dlg = formulario({ titulo: a ? 'Cambiar artículo' : 'Agregar artículo', boton: 'Guardar artículo',
     campos: [campo('Nombre', { name: 'nombre', value: a?.nombre || '', required: true, maxLength: 300 }), campo('Precio (RD$)', { name: 'precio', value: deCentavos(a?.precio), inputMode: 'decimal', placeholder: '0.00' }, 'En la factura lo puedes cambiar.'),
+      mens, nota,
       area('Detalle (opcional)', { name: 'detalle', value: a?.detalle || '', maxLength: 1000 }), h('label', { class: 'campo' }, 'Negocio', h('select', { name: 'negocio' }, h('option', { value: '' }, 'Todos los negocios'), activos().map((n) => h('option', { value: n.id, selected: n.id === a?.negocio }, n.nombre)))),
       a && h('div', {}, h('button', { type: 'button', class: 'texto mal', onclick: (e) => intentar(async () => { await api('DELETE', `articulo/${a.id}`); G.articulos = G.articulos.filter((x) => x !== a); e.target.closest('dialog').close(); pintar(); avisar('Artículo borrado'); }, e.target) }, 'Borrar artículo'))],
-    alEnviar: async (c) => { const r = await api(a ? 'PUT' : 'POST', a ? `articulo/${a.id}` : 'articulo', { nombre: c.nombre.value, precio: aCentavos(c.precio.value), detalle: c.detalle.value, negocio: +c.negocio.value || null }); if (a) Object.assign(a, r); else G.articulos.push(r); G.articulos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')); pintar(); } });
+    alEnviar: async (c) => { const r = await api(a ? 'PUT' : 'POST', a ? `articulo/${a.id}` : 'articulo', { nombre: c.nombre.value, precio: aCentavos(c.precio.value), detalle: c.detalle.value, negocio: +c.negocio.value || null, mensual: chk.checked }); if (a) Object.assign(a, r); else G.articulos.push(r); G.articulos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')); pintar(); if (r.mensual && !a?.mensual) setTimeout(() => dialogoMensual(null, { articulo: r.id }, verArticulos)); } });
+    dlg.querySelector('[name=nombre]').addEventListener('input', ver); ver();
+  };
   const pintar = () => {
     const l = G.articulos.filter((a) => norm(a.nombre).includes(norm(q)));
-    reg.replaceChildren(...(l.length ? l.map((a) => h('button', { class: 'f art', onclick: () => editar(a) }, h('span', {}, h('b', {}, a.nombre), a.detalle && h('span', { class: 'sub' }, a.detalle)), h('span', { class: 'fe suave' }, a.negocio ? negocioDe(a.negocio)?.nombre : 'Todos'), h('span', { class: 't cifra' }, dinero(a.precio))))
+    reg.replaceChildren(...(l.length ? l.map((a) => h('button', { class: 'f art', onclick: () => editar(a) }, h('span', {}, h('b', {}, a.nombre, a.mensual ? h('span', { class: 'm mes' }, 'Mensual') : ''), a.detalle && h('span', { class: 'sub' }, a.detalle)), h('span', { class: 'fe suave' }, a.negocio ? negocioDe(a.negocio)?.nombre : 'Todos'), h('span', { class: 't cifra' }, dinero(a.precio))))
       : [h('div', { class: 'vacio' }, h('h2', {}, q ? 'Ningún artículo coincide' : 'Todavía no hay artículos'), !q && h('p', { class: 'suave' }, 'Guarda aquí lo que más vendes para ponerlo con su precio. Los artículos nuevos que escribas en una factura o cotización también se guardan aquí.'))]));
   };
-  marco('articulos', h('main', { class: 'pag' }, h('div', { class: 'linea entre' }, h('h1', {}, 'Artículos'), h('button', { class: 'b p', onclick: () => editar() }, 'Agregar artículo')), h('input', { type: 'search', placeholder: 'Buscar artículo', 'aria-label': 'Buscar artículo', oninput: (e) => { q = e.target.value; pintar(); } }), reg)); pintar();
+  marco('articulos', h('main', { class: 'pag' }, h('div', { class: 'linea entre' }, h('h1', {}, 'Artículos y servicios'), h('button', { class: 'b p', onclick: () => editar() }, 'Agregar artículo')), h('input', { type: 'search', placeholder: 'Buscar artículo', 'aria-label': 'Buscar artículo', oninput: (e) => { q = e.target.value; pintar(); } }), reg)); pintar();
 }
 
 // --- Clientes ---
@@ -370,6 +378,7 @@ function verClientes() {
   let q = ''; const reg = h('div', { class: 'reg' });
   const editar = (c) => formulario({ titulo: c ? 'Cambiar cliente' : 'Agregar cliente', boton: 'Guardar cliente',
     campos: [campo('Nombre o empresa', { name: 'nombre', value: c?.nombre || '', required: true, maxLength: 120 }), campoTel('Teléfono', { name: 'telefono', value: c?.telefono || '', maxLength: 40, placeholder: '(000) 000-0000' }), h('div', { class: 'dos' }, campo('RNC o cédula', { name: 'rnc', value: c?.rnc || '', maxLength: 30 }), campo('Correo', { name: 'correo', value: c?.correo || '', maxLength: 100, inputMode: 'email' })), campo('Dirección', { name: 'direccion', value: c?.direccion || '', maxLength: 200 }),
+      c && h('div', {}, G.mensualidades.filter((x) => x.clienteId === c.id).map((x) => h('p', {}, `${x.servicio}: ${dinero(x.cobra)} al mes${x.activa ? '' : ' (en pausa)'}`)), h('button', { type: 'button', class: 'texto', onclick: (e) => { e.target.closest('dialog').close(); dialogoMensual(null, { cliente: c.nombre }, verClientes); } }, 'Agregar servicio mensual')),
       c && h('div', { class: 'linea', style: 'gap:22px' }, [['factura', 'Ver sus facturas'], ['cotizacion', 'Ver sus cotizaciones']].map(([t, x]) => h('button', { type: 'button', class: 'texto', onclick: () => { Object.assign(FILTROS[t], { q: c.nombre, negocio: '', estado: '' }); ir(DOC[t].lista); } }, x)),
         h('button', { type: 'button', class: 'texto mal', onclick: (e) => intentar(async () => { await api('DELETE', `cliente/${c.id}`); G.clientes = G.clientes.filter((x) => x !== c); e.target.closest('dialog').close(); pintar(); avisar('Cliente borrado'); }, e.target) }, 'Borrar cliente'))],
     alEnviar: async (x) => { const r = await api(c ? 'PUT' : 'POST', c ? `cliente/${c.id}` : 'cliente', Object.fromEntries(['nombre', 'telefono', 'rnc', 'correo', 'direccion'].map((k) => [k, x[k].value]))); if (c) Object.assign(c, r); else G.clientes.push(r); G.clientes.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')); pintar(); avisar('Cliente guardado'); } });
@@ -379,6 +388,50 @@ function verClientes() {
       : [h('div', { class: 'vacio' }, h('h2', {}, q ? 'Ningún cliente coincide' : 'Todavía no hay clientes'), !q && h('p', { class: 'suave' }, 'Agrégalos aquí o escríbelos en una factura o cotización: se guardan solos.'))]));
   };
   marco('clientes', h('main', { class: 'pag' }, h('div', { class: 'linea entre' }, h('h1', {}, 'Clientes'), h('button', { class: 'b p', onclick: () => editar() }, 'Agregar cliente')), h('input', { type: 'search', placeholder: 'Buscar nombre, teléfono o cédula', 'aria-label': 'Buscar cliente', oninput: (e) => { q = e.target.value; pintar(); } }), reg)); pintar();
+}
+
+// --- Mensualidades ---
+const meses = (p, n) => { const l = Array.from({ length: n }, (_, i) => Hoja.nombreMes(Hoja.masMeses(p, i))); const corto = l.map((x, i) => (i < l.length - 1 && l[i + 1].slice(-4) === x.slice(-4) ? x.slice(0, -5) : x)); return corto.length > 1 ? `${corto.slice(0, -1).join(', ')} y ${corto.at(-1)}` : corto[0]; };
+async function refrescar(r, volver, txt) { G = await api('GET', 'datos'); volver(); avisar(r?.hechas ? `${txt}. Se hizo la factura de este mes.` : txt); }
+function dialogoMensual(m, { articulo, cliente } = {}, volver = verMensualidades) {
+  const servicios = G.articulos.filter((a) => a.mensual || a.id === articulo);
+  if (!servicios.length) { formulario({ titulo: 'Primero crea el servicio', texto: 'En Artículos agrega uno y marca "Es un servicio que se cobra cada mes".', boton: 'Ir a Artículos', alEnviar: () => ir('#/articulos') }); return; }
+  const art = () => G.articulos.find((a) => a.id === +sel.value); const act = activos();
+  const sel = h('select', { name: 'articulo', onchange: () => pon(true) }, servicios.map((a) => h('option', { value: a.id, selected: a.id === (m?.articulo ?? articulo) }, a.nombre)));
+  const neg = h('select', { name: 'negocio' }, act.map((n) => h('option', { value: n.id, selected: n.id === m?.negocio }, n.nombre)));
+  const precio = campo('Precio al mes (RD$)', { name: 'precio', inputMode: 'decimal', value: deCentavos(m?.precio) }); const aviso = h('small');
+  precio.append(aviso); const pon = (cambio) => { const a = art(); $('input', precio).placeholder = deCentavos(a.precio) || '0.00'; aviso.textContent = a.precio ? `Vacío usa el precio del servicio: ${dinero(a.precio)}.` : 'Escribe cuánto le cobras.'; if (a.negocio && (cambio || !m)) neg.value = a.negocio; }; pon();
+  const cli = !m && campo('Cliente', { name: 'cliente', required: true, maxLength: 120, value: cliente || '', placeholder: 'Escribe o busca' }, 'Si es nuevo, se guarda en Clientes.');
+  const tel = !m && campoTel('Teléfono (si es nuevo)', { name: 'telefono', maxLength: 40, placeholder: '(000) 000-0000' });
+  const dlg = formulario({ titulo: m ? `${m.servicio} de ${m.cliente}` : 'Agregar servicio mensual', boton: 'Guardar',
+    campos: [cli, tel, h('label', { class: 'campo' }, 'Servicio', sel), precio, h('label', { class: 'campo' }, 'Negocio que factura', neg),
+      h('div', { class: 'dos' }, m ? campo('Día de cobro', { name: 'dia', inputMode: 'numeric', required: true, value: m.dia }, `Próxima: ${fecha(m.proxima)}`) : campo('Primera factura', { name: 'desde', type: 'date', required: true, value: hoy() }, 'Después, ese mismo día de cada mes.'), campo('Días para pagar', { name: 'plazo', inputMode: 'numeric', value: m ? m.plazo ?? '' : 5 }, 'Vacío: sin fecha límite.')),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', name: 'itbis', checked: !!m?.itbis }), 'Sumar ITBIS (18%)'),
+      m && h('div', { class: 'linea', style: 'gap:22px' }, h('button', { type: 'button', class: 'texto', onclick: (e) => intentar(async () => { const r = await api('POST', `mensualidad/${m.id}/${m.activa ? 'pausar' : 'reactivar'}`); dlg.close(); await refrescar(r, volver, m.activa ? 'En pausa: no se hacen facturas' : 'Reactivado'); }, e.target) }, m.activa ? 'Poner en pausa' : 'Reactivar'),
+        h('button', { type: 'button', class: 'texto mal', onclick: () => { dlg.close(); formulario({ titulo: `Quitar ${m.servicio} a ${m.cliente}`, texto: 'No se le harán más facturas. Las que ya tiene se quedan.', boton: 'Quitar servicio', mal: true, alEnviar: async () => { await api('DELETE', `mensualidad/${m.id}`); await refrescar(null, volver, 'Servicio quitado'); } }); } }, 'Quitar servicio'))],
+    alEnviar: async (c) => { const p = c.precio.value.trim(); const d = { articulo: +sel.value, negocio: +neg.value, precio: p ? aCentavos(p) : null, plazo: c.plazo.value.trim(), itbis: c.itbis.checked ? 18 : 0 };
+      const r = await api(m ? 'PUT' : 'POST', m ? `mensualidad/${m.id}` : 'mensualidad', m ? { ...d, dia: c.dia.value } : { ...d, cliente: c.cliente.value, telefono: c.telefono.value, desde: c.desde.value }); await refrescar(r, volver, 'Servicio guardado'); } });
+  if (cli) sugerirEn(dlg, $('input', cli));
+}
+// Dentro de una ventana las sugerencias nativas del navegador son las que quedan por encima.
+function sugerirEn(dlg, input) { const l = h('datalist', { id: 'lista-clientes' }, G.clientes.map((c) => h('option', { value: c.nombre }, telefono(c.telefono)))); dlg.append(l); input.setAttribute('list', 'lista-clientes'); }
+function dialogoAdelanto(m) {
+  const tot = (n) => { const t = calcular({ lineas: Array.from({ length: n }, () => ({ cant: 1, precio: m.cobra })), itbis: m.itbis }); return t.total; }; const que = h('p');
+  const sel = h('select', { name: 'meses', onchange: () => pon() }, Array.from({ length: 12 }, (_, i) => h('option', { value: i + 1 }, `${i + 1} ${i ? 'meses' : 'mes'} (${dinero(tot(i + 1))})`))); const monto = campo('Cuánto pagó', { name: 'abono', inputMode: 'decimal', required: true }, 'Si pagó menos, lo que falta queda como balance.');
+  const pon = () => { que.textContent = `Cubre ${meses(m.proximo, +sel.value)}. La próxima factura automática será el ${fecha(Hoja.diaDeCobro(Hoja.masMeses(m.proximo, +sel.value), m.dia))}.`; $('input', monto).value = deCentavos(tot(+sel.value)); };
+  pon();
+  formulario({ titulo: `Adelanto de ${m.cliente}`, texto: m.servicio, boton: 'Recibir adelanto', campos: [m.debe > 0 && h('p', { class: 'nota' }, `Todavía debe ${dinero(m.debe)} de otras facturas. Ese pago se registra en la factura pendiente.`), h('label', { class: 'campo' }, 'Meses que adelanta', sel), que, monto],
+    alEnviar: async (c) => { const r = await api('POST', `mensualidad/${m.id}/adelanto`, { meses: +sel.value, abono: aCentavos(c.abono.value), proximo: m.proximo }); G = await api('GET', 'datos'); avisar(`Adelanto guardado en la factura ${numero(r.numero)}`); ir(`#/factura/${r.id}`); } });
+}
+function verMensualidades() {
+  const l = G.mensualidades; const act = l.filter((m) => m.activa); let q = ''; const reg = h('div', { class: 'reg' });
+  const pintar = () => { const v = l.filter((m) => norm(`${m.cliente} ${m.servicio}`).includes(norm(q)));
+    reg.replaceChildren(...(v.length ? v.map((m) => h('div', { class: `men ${m.activa ? '' : 'pausa'}` }, h('div', { class: 'q' }, h('b', {}, m.cliente), h('span', { class: 'sub' }, `${m.servicio}, ${negocioDe(m.negocio)?.nombre || ''}`), m.debe > 0 && h('span', { class: 'debe' }, `Debe ${dinero(m.debe)}`)),
+      h('span', { class: 't cifra' }, dinero(m.cobra)), h('span', { class: 'cu' }, m.activa ? `Próxima: ${fecha(m.proxima)}` : 'En pausa', m.activa && m.adelantado ? h('span', { class: 'm pagada' }, `Adelantado hasta ${Hoja.nombreMes(m.adelantado)}`) : ''),
+      h('div', { class: 'linea' }, m.activa && h('button', { class: 'b chico', onclick: () => dialogoAdelanto(m) }, 'Adelanto'), h('button', { class: 'b chico', onclick: () => dialogoMensual(m) }, 'Cambiar'))))
+      : [h('div', { class: 'vacio' }, h('h2', {}, q ? 'Nada coincide' : 'Nadie tiene servicios mensuales'), !q && h('p', { class: 'suave' }, 'Agrégale uno a un cliente y su factura se hará sola cada mes.'))])); };
+  marco('mensualidades', h('main', { class: 'pag' }, h('div', { class: 'linea entre' }, h('h1', {}, 'Mensualidades'), h('button', { class: 'b p', onclick: () => dialogoMensual() }, 'Agregar a un cliente')),
+    act.length > 0 && h('p', { class: 'suave' }, `${act.length} ${act.length === 1 ? 'servicio activo' : 'servicios activos'}, ${dinero(act.reduce((x, m) => x + m.cobra, 0))} al mes.`), l.length > 6 && h('input', { type: 'search', placeholder: 'Buscar cliente o servicio', 'aria-label': 'Buscar', oninput: (e) => { q = e.target.value; pintar(); } }), reg)); pintar();
 }
 
 // --- Negocios y diseño ---

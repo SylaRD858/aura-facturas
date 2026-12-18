@@ -61,7 +61,12 @@ function abrir(dir) {
       db.exec("UPDATE sesiones SET usuario_id=1 WHERE usuario_id IS NULL; DELETE FROM ajustes WHERE clave='clave'");
     }
     db.exec(`CREATE TABLE IF NOT EXISTS facturas ${FACTURAS};`);
-    if (!db.prepare('PRAGMA table_info(facturas)').all().some((c) => c.name === 'pagada')) db.exec('ALTER TABLE facturas ADD COLUMN pagada TEXT');
+    const columna = (t, c, def) => { if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
+    columna('facturas', 'pagada', 'TEXT'); columna('facturas', 'enviada', 'INTEGER'); columna('articulos', 'mensual', 'INTEGER DEFAULT 0');
+    // proximo: el mes que toca facturar ('AAAA-MM'). precio vacío: usa el del artículo.
+    db.exec(`CREATE TABLE IF NOT EXISTS mensualidades(
+      id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id), articulo_id INTEGER NOT NULL REFERENCES articulos(id), negocio_id INTEGER NOT NULL REFERENCES negocios(id),
+      precio INTEGER, dia INTEGER NOT NULL, proximo TEXT NOT NULL, plazo INTEGER, itbis REAL DEFAULT 0, activa INTEGER DEFAULT 1);`);
     db.exec(`
       CREATE INDEX IF NOT EXISTS ix_facturas ON facturas(tipo, negocio_id, numero);
       CREATE INDEX IF NOT EXISTS ix_origen ON facturas(origen);

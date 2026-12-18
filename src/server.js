@@ -11,9 +11,12 @@ const PUB = path.join(__dirname, '..', 'public');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json' };
 const DIAS = 90;
 
-function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
+function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
   const db = abrir(dir);
-  const F = crear(db);
+  const F = crear(db, hoy ? { hoy } : {});
+  // Facturas de los servicios mensuales: al arrancar y cada 10 minutos.
+  const tocar = () => { try { const n = F.generar(); if (n) console.log(`Mensualidades: ${n} facturas`); } catch (e) { console.error('mensualidades:', e); } };
+  tocar(); const reloj = setInterval(tocar, 10 * 60000); reloj.unref();
 
   // --- Acceso: cada persona con su usuario ---
   const q = (s) => db.prepare(s);
@@ -181,6 +184,13 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
       case 'DELETE factura/#': return json(res, F.borrarFactura(id));
       case 'POST factura/#/anular': return json(res, F.anular(id, true, yo.id));
       case 'POST factura/#/recuperar': return json(res, F.anular(id, false, yo.id));
+      case 'POST mensualidad': return json(res, F.guardarMensualidad(0, await cuerpo(req)));
+      case 'PUT mensualidad/#': return json(res, F.guardarMensualidad(id, await cuerpo(req)));
+      case 'DELETE mensualidad/#': return json(res, F.quitarMensualidad(id));
+      case 'POST mensualidad/#/pausar': return json(res, F.pausarMensualidad(id, false));
+      case 'POST mensualidad/#/reactivar': return json(res, F.pausarMensualidad(id, true));
+      case 'POST mensualidad/#/adelanto': return json(res, F.adelantar(id, await cuerpo(req), yo.id));
+      case 'POST factura/#/enviada': return json(res, F.enviada(id));
       case 'POST factura/#/cotizacion': return json(res, F.aCotizacion(id, yo.id));
       case 'POST factura/#/abono': return json(res, F.abonar(id, await cuerpo(req), yo.id));
       case 'POST factura/#/enlace': return json(res, F.enlace(id));
@@ -196,7 +206,7 @@ function crearServidor({ dir, codigoInicial = '', proxy = false } = {}) {
       return json(res, { error: usuario ? e.message : 'Algo falló en el servidor. Inténtalo otra vez.' }, usuario ? e.estado : e instanceof URIError ? 400 : 500);
     });
   });
-  server.on('close', () => { if (db.isOpen) db.close(); });
+  server.on('close', () => { clearInterval(reloj); if (db.isOpen) db.close(); });
   return { server, db, F };
 }
 module.exports = { crearServidor };

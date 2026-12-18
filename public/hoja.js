@@ -22,6 +22,14 @@
   const fecha = (s) => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
   // (829) 340-8040. Puede haber varios en el mismo texto; lo que no tenga 10 dígitos se deja como está.
   const telefono = (s) => String(s ?? '').replace(/(?<!\d)(?:\+?1[\s.-]*)?\(?(\d{3})\)?[\s.-]*(\d{3})[\s.-]*(\d{4})(?!\d)/g, '($1) $2-$3');
+  // --- Meses de los servicios mensuales. Un periodo es 'AAAA-MM' ---
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const masMeses = (p, n) => { const [a, m] = p.split('-').map(Number); const t = a * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+  // Si el mes no tiene ese día (31 en abril, 30 en febrero), se cobra el último.
+  const diaDeCobro = (p, dia) => { const [a, m] = p.split('-').map(Number); return `${p}-${String(Math.min(dia, new Date(Date.UTC(a, m, 0)).getUTCDate())).padStart(2, '0')}`; };
+  const nombreMes = (p) => `${MESES[+p.slice(5) - 1]} ${p.slice(0, 4)}`;
+  const sinMes = (n) => String(n ?? '').replace(new RegExp(`[\\s,]*(\\b(del? mes de|del mes|de|mes de)\\s+)?\\b(${MESES.join('|')})\\b(\\s+(de\\s+)?\\d{4})?\\s*$`, 'i'), '').trim() || 'Pago';
+  const lineaMes = (n, p) => `${sinMes(n)} de ${nombreMes(p)}`;
   // Las letras de la factura no traen emojis ni signos raros: se quitan para que no salgan cuadritos en el PDF.
   const limpiar = (s) => String(s ?? '').normalize('NFC').replace(/\t/g, ' ').replace(/[\u00a0\u202f]/g, ' ')
     .replace(/[^\n\x20-\x7e\u00a1-\u00ff\u0152\u0153\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac]/g, '');
@@ -401,6 +409,6 @@
   }
   const nombreArchivo = (f, n, d) => limpiar(`${d.titulo} ${numero(f.numero)} ${n.nombre}${f.cliente?.nombre ? ` ${f.cliente.nombre}` : ''}`).replace(/[^\p{L}\p{N} ._-]/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 90);
 
-  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, limpiar, completar, DISENO, armar, svg, dibujar, pdf, imagenes, bajar, restringida, imprimir, nombreArchivo, W, H, M };
+  const Hoja = { calcular, estado, dinero, numero, fecha, telefono, masMeses, diaDeCobro, nombreMes, sinMes, lineaMes, limpiar, completar, DISENO, armar, svg, dibujar, pdf, imagenes, bajar, restringida, imprimir, nombreArchivo, W, H, M };
   if (typeof module !== 'undefined' && module.exports) module.exports = Hoja; else g.Hoja = Hoja;
 })(typeof window !== 'undefined' ? window : globalThis);
