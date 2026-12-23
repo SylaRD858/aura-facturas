@@ -42,7 +42,13 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
     const t = crypto.randomBytes(32).toString('base64url');
     q('DELETE FROM sesiones WHERE vence<?').run(Date.now());
     q('INSERT INTO sesiones(id,vence,usuario_id) VALUES(?,?,?)').run(sha(t), Date.now() + DIAS * 864e5, id);
-    res.setHeader('Set-Cookie', `sesion=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DIAS * 86400}${proxy ? '; Secure' : ''}`);
+    ponerGalleta(res, t);
+  }
+  const ponerGalleta = (res, t) => res.setHeader('Set-Cookie', `sesion=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DIAS * 86400}${proxy ? '; Secure' : ''}`);
+  // los 90 días cuentan desde la última vez que se usa (se renueva como mucho una vez al día)
+  function renovar(req, res) {
+    const g = galleta(req), n = Date.now();
+    if (q('UPDATE sesiones SET vence=? WHERE id=? AND vence<?').run(n + DIAS * 864e5, sha(g), n + (DIAS - 1) * 864e5).changes) ponerGalleta(res, g);
   }
   const usuarios = () => q('SELECT id,nombre,usuario,admin FROM usuarios WHERE quitado=0 ORDER BY id').all().map((u) => ({ ...u, admin: !!u.admin }));
   async function guardarUsuario(id, d, admin = 0) {
@@ -127,6 +133,7 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
       intentos.delete(ipDe(req)); abrirSesion(res, g.id); return json(res, {});
     }
     const yo = quien(req);
+    if (yo) renovar(req, res);
     if (!yo) throw new ErrorUsuario('Entra con tu usuario y tu clave.', 401);
     const soloAdmin = () => { if (!yo.admin) throw new ErrorUsuario('Eso solo lo puede hacer el administrador.', 403); };
     if (r === 'salir' && M === 'POST') { db.prepare('DELETE FROM sesiones WHERE id=?').run(sha(galleta(req))); res.setHeader('Set-Cookie', 'sesion=; Path=/; Max-Age=0'); return json(res, {}); }
