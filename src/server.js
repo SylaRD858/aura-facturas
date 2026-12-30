@@ -17,7 +17,7 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy, irA } = {}
   const db = abrir(dir);
   const F = crear(db, hoy ? { hoy } : {}); const hoyEs = hoy || (() => new Date().toLocaleDateString('en-CA'));
   const mal = (m, st) => { throw new ErrorUsuario(m, st); }; const { D, I } = F; const c = { hoy: hoyEs, dinero: D };
-  const P = require('./propiedades')(db, c); const M = require('./impresoras')(db, c); const R = require('./resumen')(db, { hoy: hoyEs, D, I, P, M }); const Avisos = require('./push')(db, { F, mal, ...(irA ? { ir: irA } : {}) });
+  const P = require('./propiedades')(db, c); const Maq = require('./impresoras')(db, c); const R = require('./resumen')(db, { hoy: hoyEs, D, I, P, M: Maq }); const Avisos = require('./push')(db, { F, mal, ...(irA ? { ir: irA } : {}) });
   const borrarDinero = (id) => D.borrar(id, { propiedades: P });
   // Facturas de los servicios mensuales: al arrancar y cada 10 minutos.
   const tocar = () => { try { const n = F.generar(); if (n) console.log(`Mensualidades: ${n} facturas`); } catch (e) { console.error('mensualidades:', e); } try { P.generar(); } catch (e) { console.error('alquileres:', e); } };
@@ -250,17 +250,17 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy, irA } = {}
       case 'GET rentapago/#': return json(res, P.recibo(id));
       case 'DELETE rentapago/#': return json(res, P.borrarPago(id, borrarDinero));
 
-      case 'GET impresoras': return json(res, M.lista());
-      case 'POST impresora': return json(res, M.guardar(0, await cuerpo(req)));
-      case 'PUT impresora/#': return json(res, M.guardar(id, await cuerpo(req)));
-      case 'DELETE impresora/#': return json(res, M.quitar(id));
-      case 'GET impresora/#/historial': return json(res, M.historial(id));
-      case 'POST impresora/#/contador': return json(res, M.contador(id, await cuerpo(req)));
-      case 'POST impresora/#/arreglo': return json(res, M.arreglo(id, await cuerpo(req), yo.id));
-      case 'POST impresora/#/cuidado': return json(res, M.agregarCuidado(id, await cuerpo(req)));
-      case 'PUT cuidado/#': return json(res, M.guardarCuidado(id, await cuerpo(req)));
-      case 'DELETE cuidado/#': return json(res, M.borrarCuidado(id));
-      case 'POST cuidado/#/hecho': return json(res, M.hecho(id, await cuerpo(req), yo.id));
+      case 'GET impresoras': return json(res, Maq.lista());
+      case 'POST impresora': return json(res, Maq.guardar(0, await cuerpo(req)));
+      case 'PUT impresora/#': return json(res, Maq.guardar(id, await cuerpo(req)));
+      case 'DELETE impresora/#': return json(res, Maq.quitar(id));
+      case 'GET impresora/#/historial': return json(res, Maq.historial(id));
+      case 'POST impresora/#/contador': return json(res, Maq.contador(id, await cuerpo(req)));
+      case 'POST impresora/#/arreglo': return json(res, Maq.arreglo(id, await cuerpo(req), yo.id));
+      case 'POST impresora/#/cuidado': return json(res, Maq.agregarCuidado(id, await cuerpo(req)));
+      case 'PUT cuidado/#': return json(res, Maq.guardarCuidado(id, await cuerpo(req)));
+      case 'DELETE cuidado/#': return json(res, Maq.borrarCuidado(id));
+      case 'POST cuidado/#/hecho': return json(res, Maq.hecho(id, await cuerpo(req), yo.id));
 
       case 'GET avisos': return json(res, { ...R.texto(yo), llave: Avisos.publica() });
       case 'POST aviso': return json(res, Avisos.poner(yo.id, (await cuerpo(req, 4096)).endpoint, `${proxy ? 'https' : 'http'}://${req.headers.host}`));

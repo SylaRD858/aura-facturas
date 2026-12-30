@@ -130,3 +130,31 @@ p:empty{display:none}
 @media (max-width:1000px) and (min-width:701px){.barra{padding:0 10px}.barra img{margin-right:4px}.barra a{padding:18px 8px;font-size:15px}}
 @media (max-width:700px){.men{grid-template-columns:minmax(0,1fr) auto;padding:12px}.men .cu{grid-column:1}.men .linea{grid-column:1/-1}.men .linea .b{flex:1}}
 .sin+.sin{margin-top:18px}
+
+/* --- Versión 3: inicio, inventario, dinero, propiedades e impresoras --- */
+.grandes{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.gr{border:1px solid #0002;border-radius:4px;padding:18px 16px;text-align:left;min-height:96px;display:grid;gap:3px;align-content:center;background:var(--papel)}.gr b{font-size:22px;line-height:1.15}.gr span{font-size:14.5px;color:#3a4560}.gr:active{transform:translateY(1px)}
+.gr.v{background:var(--amarilla)}.gr.c{background:var(--verde)}.gr.g{background:var(--rosada)}.gr.d{background:#cddcf7}
+.av{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;padding:11px 14px 11px 13px;border:0;border-top:1px solid var(--linea);border-left:6px solid var(--linea);background:none;color:inherit;text-decoration:none;text-align:left;width:100%}.av:first-child{border-top:0}.av:hover{background:var(--carbon-claro)}.av .sub{font-size:14.5px;color:var(--suave);grid-column:1/-1}.av .lado-m{font-weight:700;font-size:18px}.av b{overflow-wrap:anywhere}
+.av.pagar{border-left-color:#ef8f9f}.av.cobrar{border-left-color:#5fb97b}.av.stock{border-left-color:#e9bd22}.av.impresora{border-left-color:var(--carbon)}.av.mas{color:var(--carbon);font-weight:700}
+.corto,.av .sub.corto,.f .sub.corto,.men .sub.corto{color:var(--mal);font-weight:700}
+.nada{padding:16px 18px;color:var(--suave)}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.num{background:var(--papel);border:1px solid var(--linea);padding:12px 14px;display:grid;gap:2px;color:inherit;text-decoration:none}.num span{font-size:14.5px;color:var(--suave)}.num b{font-size:23px;line-height:1.15}.num.bien b,.mas-v{color:#17713a}.num.mal b{color:var(--mal)}.num.ajeno{background:#e4edfc;border-color:#b9cdf2}
+.total{font-size:22px;font-weight:700}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px;align-items:start}
+.inv{grid-template-columns:minmax(0,1fr) 130px 150px}.inv .e{text-align:right}.tres{grid-template-columns:minmax(0,1fr) auto 40px!important}
+.mat{display:grid;grid-template-columns:minmax(0,1fr) 96px 40px;gap:8px;align-items:center}
+.queda{font-size:14.5px;color:var(--suave)}
+.pes a{border:1px solid #9aa5b8;background:var(--papel);border-radius:4px;padding:9px 13px;min-height:42px;color:inherit;text-decoration:none}.pes a[aria-current]{background:var(--carbon);border-color:var(--carbon);color:#fff;font-weight:700}
+.mesn::first-letter{text-transform:uppercase}
+.cat-b{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px}.cat-b i{grid-column:1/-1;height:8px;background:var(--carbon)}
+.barra-d{display:block;height:8px;background:var(--mesa);margin:6px 0 3px}.barra-d i{display:block;height:100%;background:#5fb97b}
+.men.dos-b{grid-template-columns:minmax(0,1fr) auto auto}.alto{max-height:46dvh;overflow:auto}
+.plano{border:0;background:none;text-align:left;padding:0;min-width:0;color:inherit}.plano b,.plano .sub{display:block}.plano .sub{font-size:14.5px;color:var(--suave)}
+.cui{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--linea)}
+.recibo{max-height:44dvh;overflow:auto}.seg.cat button{padding:6px 10px;min-height:40px;font-size:15px}.campo small.corto{color:var(--mal)}
+@media (max-width:1180px) and (min-width:701px){.barra{padding:0 10px}.barra img{margin-right:4px}.barra a{padding:18px 8px;font-size:15px}}
+@media (max-width:920px) and (min-width:701px){.barra .no-tel{display:none}}
+@media (max-width:700px){.grandes{grid-template-columns:1fr 1fr;gap:10px}.gr{padding:14px 12px;min-height:92px}.gr b{font-size:20px}.nums{grid-template-columns:1fr 1fr}.num b{font-size:20px}.inv{grid-template-columns:minmax(0,1fr) auto}.f.inv .t{grid-column:2;grid-row:1}.f.inv .e{grid-column:1/-1;grid-row:2;text-align:left}.men.dos-b{grid-template-columns:minmax(0,1fr) auto}
+  .barra a{padding:19px 0;font-size:14px}.f.cli .t{grid-column:auto;grid-row:auto}.pes a{padding:8px 11px;font-size:15px;min-height:40px}}
+.av .sub::first-letter,.cui .sub .suave::first-letter{text-transform:uppercase}.cui .sub .suave{display:block}

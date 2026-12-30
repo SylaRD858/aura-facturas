@@ -137,13 +137,17 @@ async function entrar() {
 
 const CREAR = () => [h('a', { href: '#/cotizar', class: 'b' }, 'Hacer cotización'), h('a', { href: '#/nueva', class: 'b am' }, 'Hacer factura')];
 function marco(actual, contenido, editando) {
-  const a = (hr, txt, k, c) => h('a', { href: hr, class: c || '', 'aria-current': k === actual || (c === 'solo-tel' && ['mensualidades', 'articulos', 'negocios', 'ajustes'].includes(actual)) ? 'page' : null }, txt);
+  const fin = G.yo.finanzas; const tel = ['inicio', 'factura', 'articulos', fin ? 'dinero' : 'clientes'];
+  const a = (hr, txt, k, c) => h('a', { href: hr, class: c || (tel.includes(k) ? '' : 'no-tel'), 'aria-current': k === actual || (k === 'mas' && !tel.includes(actual) && (matchMedia('(max-width:700px)').matches || ['mensualidades', 'negocios', 'ajustes'].includes(actual))) ? 'page' : null }, txt);
   app.replaceChildren(h('div', { class: `marco ${editando ? 'editando' : ''}` },
-    h('nav', { class: 'barra' }, h('img', { src: '/logo.svg', alt: '' }), a('#/', 'Facturas', 'factura'), a('#/cotizaciones', 'Cotizaciones', 'cotizacion'), a('#/clientes', 'Clientes', 'clientes'), a('#/mensualidades', 'Mensualidades', 'mensualidades', 'no-tel'), a('#/articulos', 'Artículos', 'articulos', 'no-tel'), a('#/negocios', 'Negocios', 'negocios', 'no-tel'), a('#/ajustes', 'Ajustes', 'ajustes', 'no-tel'), a('#/mas', 'Más', 'mas', 'solo-tel')),
+    h('nav', { class: 'barra' }, h('img', { src: '/logo.svg', alt: '' }), a('#/', 'Inicio', 'inicio'), a('#/facturas', 'Facturas', 'factura'), a('#/cotizaciones', 'Cotizaciones', 'cotizacion'), a('#/clientes', 'Clientes', 'clientes'), a('#/articulos', 'Inventario', 'articulos'), fin && a('#/dinero', 'Dinero', 'dinero'), fin && a('#/propiedades', 'Propiedades', 'propiedades'), a('#/impresoras', 'Impresoras', 'impresoras'), a('#/mas', 'Más', 'mas', 'mas-n')),
     contenido));
   scrollTo(0, 0);
 }
-function verMas() { marco('mas', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Más'), h('div', { class: 'reg' }, [['mensualidades', 'Mensualidades y adelantos'], ['articulos', 'Artículos y servicios'], ['negocios', 'Negocios y diseño'], ['ajustes', 'Ajustes y usuarios']].map(([k, t]) => h('a', { class: 'f uno', href: `#/${k}` }, h('b', {}, t)))))); }
+function verMas() {
+  const l = [['cotizaciones', 'Cotizaciones', 'Las que hiciste y las que ya son factura'], ['clientes', 'Clientes', 'Teléfonos y facturas de cada uno'], G.yo.finanzas && ['propiedades', 'Propiedades', 'Alquileres, atrasos y recibos'], ['impresoras', 'Impresoras y equipos', 'Mantenimiento e historial'], ['mensualidades', 'Mensualidades', 'Servicios que se facturan solos cada mes'], ['negocios', 'Negocios y diseño', 'Datos, logo y cómo sale la factura'], ['ajustes', 'Ajustes', 'Avisos, usuarios, clave y copia']].filter(Boolean);
+  marco('mas', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Más'), h('div', { class: 'reg' }, l.map(([k, t, x]) => h('a', { class: 'f uno', href: `#/${k}` }, h('span', {}, h('b', {}, t), h('span', { class: 'sub' }, x)))))));
+}
 let rutaActual = '';
 function ruta() {
   if (!G) { puerta(); return; }
@@ -152,7 +156,7 @@ function ruta() {
   }
   const salir = alSalir; alSalir = null; sucio = false; rutaActual = location.hash; document.querySelectorAll('dialog').forEach((d) => d.close()); document.querySelectorAll('.sug').forEach((d) => d.remove());
   const [, a, b] = location.hash.split('/');
-  const ir = { '': () => verLista('factura'), cotizaciones: () => verLista('cotizacion'), nueva: () => editor(null, { tipo: 'factura', copiaDe: +b }), cotizar: () => editor(null, { tipo: 'cotizacion', copiaDe: +b }), borrador: () => editor(null, { ref: b }), editar: () => abrirFactura(+b, true), factura: () => abrirFactura(+b), clientes: verClientes, mensualidades: verMensualidades, articulos: verArticulos, negocios: verNegocios, negocio: () => editarNegocio(b === 'nuevo' ? null : negocioDe(+b)), diseno: () => editarNegocio('general'), ajustes: verAjustes, mas: verMas }[a || ''] || (() => verLista('factura'));
+  const ir = { '': verInicio, facturas: () => verLista('factura'), articulo: () => verArticulo(+b), dinero: () => verDinero(b), guardado: () => verGuardado(+b), propiedades: verPropiedades, impresoras: verImpresoras, cotizaciones: () => verLista('cotizacion'), nueva: () => editor(null, { tipo: 'factura', copiaDe: +b }), cotizar: () => editor(null, { tipo: 'cotizacion', copiaDe: +b }), borrador: () => editor(null, { ref: b }), editar: () => abrirFactura(+b, true), factura: () => abrirFactura(+b), clientes: verClientes, mensualidades: verMensualidades, articulos: verArticulos, negocios: verNegocios, negocio: () => editarNegocio(b === 'nuevo' ? null : negocioDe(+b)), diseno: () => editarNegocio('general'), ajustes: verAjustes, mas: verMas }[a || ''] || verInicio;
   intentar(async () => { await salir?.(); return ir(); });
 }
 addEventListener('hashchange', ruta);
@@ -162,7 +166,7 @@ const ir = (hsh) => { sucio = false; if (location.hash === hsh) ruta(); else loc
 
 // --- Facturas ---
 const DOC = {
-  factura: { nombre: 'Factura', varias: 'Facturas', una: 'factura', uno: 'facturas', lista: '#/', nueva: '#/nueva', estados: [['', 'Todas'], ['pendientes', 'Por cobrar'], ['pagadas', 'Pagadas'], ['anuladas', 'Anuladas']] },
+  factura: { nombre: 'Factura', varias: 'Facturas', una: 'factura', uno: 'facturas', lista: '#/facturas', nueva: '#/nueva', estados: [['', 'Todas'], ['pendientes', 'Por cobrar'], ['pagadas', 'Pagadas'], ['anuladas', 'Anuladas']] },
   cotizacion: { nombre: 'Cotización', varias: 'Cotizaciones', una: 'cotización', uno: 'cotizaciones', lista: '#/cotizaciones', nueva: '#/cotizar', estados: [['', 'Todas'], ['abiertas', 'Abiertas'], ['facturadas', 'Facturadas'], ['anuladas', 'Anuladas']] },
 };
 const FILTROS = { factura: { q: '', negocio: '', estado: '' }, cotizacion: { q: '', negocio: '', estado: '' } };
@@ -232,18 +236,21 @@ async function editor(f, { tipo, copiaDe, ref } = {}) {
   };
   function lineas(foco) {
     const filas = f.lineas.map((l, i) => {
-      const imp = h('span', { class: 'imp cifra' }); const pon = () => { imp.textContent = dinero(Math.round((+l.cant || 0) * l.precio)); };
-      const nom = h('input', { class: 'nom', value: l.nombre, placeholder: 'Escribe o busca un artículo', 'aria-label': 'Artículo', maxLength: 300, autocomplete: 'off', oninput: (e) => { l.nombre = e.target.value; cambio(); } });
+      const imp = h('span', { class: 'imp cifra' }); const queda = h('span', { class: 'queda' }); const pon = () => {
+        imp.textContent = dinero(Math.round((+l.cant || 0) * l.precio)); if (!nueva || f.tipo !== 'factura') return;
+        const n = norm(l.nombre); const el = G.articulos.find((x) => x.id === l.art); const a = G.articulos.find((x) => x.lleva && norm(x.nombre) === n) || (el?.lleva && n.startsWith(norm(el.nombre)) ? el : null); const corto = a && l.cant > a.hay; queda.textContent = a ? `Quedan ${Math.max(0, a.hay)}${corto ? ': no alcanza según lo anotado' : ''}` : ''; queda.className = `queda ${corto ? 'corto' : ''}`;
+      };
+      const nom = h('input', { class: 'nom', value: l.nombre, placeholder: 'Escribe o busca un artículo', 'aria-label': 'Artículo', maxLength: 300, autocomplete: 'off', oninput: (e) => { l.nombre = e.target.value; pon(); cambio(); } });
       const cant = h('input', { class: 'cifra', value: l.cant, inputMode: 'decimal', 'aria-label': 'Cantidad', onfocus: (e) => e.target.select(), oninput: (e) => { l.cant = parseFloat(e.target.value.replace(',', '.')) || 0; pon(); cambio(); } });
       const pre = h('input', { class: 'cifra', value: deCentavos(l.precio), placeholder: '0.00', inputMode: 'decimal', 'aria-label': 'Precio', onfocus: (e) => e.target.select(), oninput: (e) => { l.precio = aCentavos(e.target.value); pon(); cambio(); } });
       const det = h('textarea', { rows: 2, value: l.detalle, placeholder: 'Medidas, colores, horas, lugar…', 'aria-label': 'Detalle', maxLength: 1000, hidden: !l.detalle, oninput: (e) => { l.detalle = e.target.value; cambio(); } });
       const bDet = h('button', { type: 'button', class: 'texto', hidden: !!l.detalle, onclick: () => { det.hidden = false; bDet.hidden = true; det.focus(); } }, 'Agregar detalle');
-      sugerir(nom, (txt) => { const p = norm(txt).split(/\s+/).filter(Boolean); return G.articulos.filter((a) => (!a.negocio || a.negocio === f.negocio) && p.every((x) => norm(a.nombre).includes(x)) && !(a.nombre === txt && a.precio === l.precio)).map((a) => ({ ...a, lado: dinero(a.precio) })); },
-        (a) => { Object.assign(l, { nombre: a.mensual ? Hoja.lineaMes(a.nombre, f.fecha.slice(0, 7) || hoy().slice(0, 7)) : a.nombre, detalle: a.detalle, precio: a.precio }); lineas([i, 'cant']); cambio(); });
+      sugerir(nom, (txt) => { const p = norm(txt).split(/\s+/).filter(Boolean); return G.articulos.filter((a) => !a.material && (!a.negocio || a.negocio === f.negocio) && p.every((x) => norm(a.nombre).includes(x)) && !(a.nombre === txt && a.precio === l.precio)).map((a) => ({ ...a, lado: `${a.lleva ? `Hay ${a.hay}  ` : ''}${dinero(a.precio)}` })); },
+        (a) => { Object.assign(l, { nombre: a.mensual ? Hoja.lineaMes(a.nombre, f.fecha.slice(0, 7) || hoy().slice(0, 7)) : a.nombre, detalle: a.detalle, precio: a.precio, art: a.id }); lineas([i, 'cant']); cambio(); });
       const sig = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (i === f.lineas.length - 1) { if (l.nombre.trim()) { f.lineas.push(vacia()); lineas([i + 1, 'nom']); cambio(); } } else cajaL.querySelectorAll('.nom')[i + 1].focus(); };
       nom.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); cant.focus(); } }); cant.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pre.focus(); } }); pre.addEventListener('keydown', sig);
       pon(); if (foco?.[0] === i) setTimeout(() => (foco[1] === 'cant' ? cant : nom).focus());
-      return h('div', { class: 'l' }, nom, cant, pre, imp, h('button', { type: 'button', class: 'x', title: 'Quitar', 'aria-label': `Quitar ${l.nombre || 'línea'}`, onclick: () => { f.lineas.splice(i, 1); if (!f.lineas.length) f.lineas.push(vacia()); lineas(); cambio(); } }, '×'), h('div', { class: 'mas' }, bDet), det);
+      return h('div', { class: 'l' }, nom, cant, pre, imp, h('button', { type: 'button', class: 'x', title: 'Quitar', 'aria-label': `Quitar ${l.nombre || 'línea'}`, onclick: () => { f.lineas.splice(i, 1); if (!f.lineas.length) f.lineas.push(vacia()); lineas(); cambio(); } }, '×'), h('div', { class: 'mas' }, bDet, queda), det);
     });
     cajaL.replaceChildren(h('div', { class: 'l tit' }, h('span', {}, 'Artículo'), h('span', {}, 'Cantidad'), h('span', {}, 'Precio'), h('span', { class: 'der' }, 'Importe'), h('span')), ...filas);
   }
@@ -349,28 +356,6 @@ async function enviar(f, n, d, pdf, nombre) {
     const compartir = () => navigator.share({ files: [a], title: a.name }).catch((e) => { if (e.name !== 'AbortError') descargar(a); });
     if (puede && tactil) { comp.textContent = 'Compartir el PDF'; comp.onclick = compartir; } else { comp.textContent = 'Descargar el PDF'; comp.onclick = () => { dlg.close(); descargar(a); }; comparte.hidden = !puede; comparte.onclick = compartir; }
   } catch (e) { comp.textContent = 'PDF no disponible'; err.textContent = e.message; }
-}
-
-// --- Artículos ---
-function verArticulos() {
-  let q = ''; const reg = h('div', { class: 'reg' });
-  const editar = (a) => {
-    const chk = h('input', { type: 'checkbox', checked: !!a?.mensual, onchange: () => ver() }); const mens = h('label', { class: 'chk' }, chk, 'Es un servicio que se cobra cada mes'); const nota = h('div', { class: 'suave' });
-    const ver = () => { const n = nota.closest('form')?.elements.nombre.value ?? a?.nombre ?? ''; nota.hidden = !chk.checked; nota.replaceChildren(`En la factura saldrá: ${Hoja.lineaMes(n || 'Pago', hoy().slice(0, 7))}`, a?.mensual ? h('div', {}, h('button', { type: 'button', class: 'texto', onclick: (e) => { e.target.closest('dialog').close(); dialogoMensual(null, { articulo: a.id }, verArticulos); } }, 'Agregárselo a un cliente')) : ''); };
-    const dlg = formulario({ titulo: a ? 'Cambiar artículo' : 'Agregar artículo', boton: 'Guardar artículo',
-    campos: [campo('Nombre', { name: 'nombre', value: a?.nombre || '', required: true, maxLength: 300 }), campo('Precio (RD$)', { name: 'precio', value: deCentavos(a?.precio), inputMode: 'decimal', placeholder: '0.00' }, 'En la factura lo puedes cambiar.'),
-      mens, nota,
-      area('Detalle (opcional)', { name: 'detalle', value: a?.detalle || '', maxLength: 1000 }), h('label', { class: 'campo' }, 'Negocio', h('select', { name: 'negocio' }, h('option', { value: '' }, 'Todos los negocios'), activos().map((n) => h('option', { value: n.id, selected: n.id === a?.negocio }, n.nombre)))),
-      a && h('div', {}, h('button', { type: 'button', class: 'texto mal', onclick: (e) => intentar(async () => { await api('DELETE', `articulo/${a.id}`); G.articulos = G.articulos.filter((x) => x !== a); e.target.closest('dialog').close(); pintar(); avisar('Artículo borrado'); }, e.target) }, 'Borrar artículo'))],
-    alEnviar: async (c) => { const r = await api(a ? 'PUT' : 'POST', a ? `articulo/${a.id}` : 'articulo', { nombre: c.nombre.value, precio: aCentavos(c.precio.value), detalle: c.detalle.value, negocio: +c.negocio.value || null, mensual: chk.checked }); if (a) Object.assign(a, r); else G.articulos.push(r); G.articulos.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')); pintar(); if (r.mensual && !a?.mensual) setTimeout(() => dialogoMensual(null, { articulo: r.id }, verArticulos)); } });
-    dlg.querySelector('[name=nombre]').addEventListener('input', ver); ver();
-  };
-  const pintar = () => {
-    const l = G.articulos.filter((a) => norm(a.nombre).includes(norm(q)));
-    reg.replaceChildren(...(l.length ? l.map((a) => h('button', { class: 'f art', onclick: () => editar(a) }, h('span', {}, h('b', {}, a.nombre, a.mensual ? h('span', { class: 'm mes' }, 'Mensual') : ''), a.detalle && h('span', { class: 'sub' }, a.detalle)), h('span', { class: 'fe suave' }, a.negocio ? negocioDe(a.negocio)?.nombre : 'Todos'), h('span', { class: 't cifra' }, dinero(a.precio))))
-      : [h('div', { class: 'vacio' }, h('h2', {}, q ? 'Ningún artículo coincide' : 'Todavía no hay artículos'), !q && h('p', { class: 'suave' }, 'Guarda aquí lo que más vendes para ponerlo con su precio. Los artículos nuevos que escribas en una factura o cotización también se guardan aquí.'))]));
-  };
-  marco('articulos', h('main', { class: 'pag' }, h('div', { class: 'linea entre' }, h('h1', {}, 'Artículos y servicios'), h('button', { class: 'b p', onclick: () => editar() }, 'Agregar artículo')), h('input', { type: 'search', placeholder: 'Buscar artículo', 'aria-label': 'Buscar artículo', oninput: (e) => { q = e.target.value; pintar(); } }), reg)); pintar();
 }
 
 // --- Clientes ---
@@ -514,14 +499,15 @@ function verAjustes() {
   const forma = (titulo, texto, campos, boton, fn) => { const err = h('p', { class: 'error', role: 'alert' }); return h('form', { class: 'hoja-c pila', onsubmit: async (e) => { e.preventDefault(); err.textContent = ''; const b = $('.b', e.target); b.disabled = true; try { await fn(e.target.elements, e.target); } catch (x) { err.textContent = x.message; } b.disabled = false; } }, h('h2', {}, titulo), texto && h('p', { class: 'suave' }, texto), campos, err, h('div', {}, h('button', { class: 'b p' }, boton))); };
   const persona = (u) => formulario({ titulo: u ? `Cambiar a ${u.nombre}` : 'Agregar usuario', boton: u ? 'Guardar usuario' : 'Crear usuario',
     campos: [campo('Nombre', { name: 'nombre', required: true, maxLength: 60, value: u?.nombre || '' }, 'Sale en las facturas que haga, solo para ustedes.'), campo('Usuario', { name: 'usuario', required: true, maxLength: 40, autocapitalize: 'none', spellcheck: false, value: u?.usuario || '' }, 'Con esto entra. Sin espacios.'), campo(u ? 'Clave nueva (opcional)' : 'Clave', { name: 'clave', type: 'password', required: !u, autocomplete: 'new-password' }, u ? 'Déjala vacía para no cambiarla.' : 'Al menos 8 caracteres. Después la puede cambiar en Ajustes.'),
+      !u?.admin && h('label', { class: 'chk' }, h('input', { type: 'checkbox', name: 'finanzas', checked: !!u?.finanzas }), 'Puede ver el dinero y las propiedades'),
       u && u.id !== G.yo.id && h('div', {}, h('button', { type: 'button', class: 'texto mal', onclick: (e) => { e.target.closest('dialog').close(); formulario({ titulo: `Quitar a ${u.nombre}`, texto: 'Ya no podrá entrar. Las facturas que hizo se quedan.', boton: 'Quitar usuario', mal: true, alEnviar: async () => { G.usuarios = await api('DELETE', `usuario/${u.id}`); verAjustes(); } }); } }, 'Quitar usuario'))],
-    alEnviar: async (c) => { G.usuarios = await api(u ? 'PUT' : 'POST', u ? `usuario/${u.id}` : 'usuario', { nombre: c.nombre.value, usuario: c.usuario.value, clave: c.clave.value }); if (u?.id === G.yo.id) G = await api('GET', 'datos'); verAjustes(); avisar(u ? 'Usuario guardado' : 'Usuario creado'); } });
-  marco('ajustes', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Ajustes'),
+    alEnviar: async (c) => { G.usuarios = await api(u ? 'PUT' : 'POST', u ? `usuario/${u.id}` : 'usuario', { nombre: c.nombre.value, usuario: c.usuario.value, clave: c.clave.value, ...(c.finanzas ? { finanzas: c.finanzas.checked } : {}) }); if (u?.id === G.yo.id) G = await api('GET', 'datos'); verAjustes(); avisar(u ? 'Usuario guardado' : 'Usuario creado'); } });
+  marco('ajustes', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Ajustes'), tarjetaAvisos(),
     G.yo.admin && h('section', { class: 'hoja-c pila' }, h('div', { class: 'linea entre' }, h('h2', {}, 'Usuarios'), h('button', { class: 'b p', onclick: () => persona() }, 'Agregar usuario')), h('p', { class: 'suave' }, 'Cada persona entra con su usuario y su clave. Todos ven y hacen facturas, y queda anotado quién hizo cada una. Solo tú manejas los usuarios.'),
-      h('div', { class: 'reg' }, G.usuarios.map((u) => h('button', { class: 'f cli', onclick: () => persona(u) }, h('span', {}, h('b', {}, u.nombre), h('span', { class: 'sub' }, u.usuario)), h('span', { class: 'suave' }, u.admin ? 'Administrador' : ''))))),
+      h('div', { class: 'reg' }, G.usuarios.map((u) => h('button', { class: 'f cli', onclick: () => persona(u) }, h('span', {}, h('b', {}, u.nombre), h('span', { class: 'sub' }, u.usuario)), h('span', { class: 'suave' }, u.admin ? 'Administrador' : u.finanzas ? 'Ve el dinero' : ''))))),
     forma('Próximos números', 'Facturas y cotizaciones llevan cada una su numeración, general para todos los negocios.', h('div', { class: 'dos' }, campo('Próxima factura', { name: 'factura', inputMode: 'numeric', required: true, value: G.siguiente.factura }), campo('Próxima cotización', { name: 'cotizacion', inputMode: 'numeric', required: true, value: G.siguiente.cotizacion })), 'Guardar números', async (c) => { for (const tipo of ['factura', 'cotizacion']) if (+c[tipo].value !== G.siguiente[tipo]) G.siguiente = await api('PUT', 'siguiente', { tipo, siguiente: c[tipo].value }); avisar('Números guardados'); }),
     forma('Cambiar mi clave', `Es la de ${G.yo.nombre} (usuario ${G.yo.usuario}). Se cierra en tus otros equipos.`, [h('input', { type: 'text', value: G.yo.usuario, autocomplete: 'username', hidden: true }), campo('Clave actual', { name: 'actual', type: 'password', required: true, autocomplete: 'current-password' }), campo('Clave nueva', { name: 'nueva', type: 'password', required: true, autocomplete: 'new-password' }, 'Al menos 8 caracteres.')], 'Cambiar clave', async (c, f) => { await api('POST', 'clave', { actual: c.actual.value, nueva: c.nueva.value }); f.reset(); avisar('Clave cambiada'); }),
     G.yo.admin && h('section', { class: 'hoja-c pila' }, h('h2', {}, 'Copia de seguridad'), h('p', { class: 'suave' }, 'El servidor hace una copia cada día. Descarga una de vez en cuando y guárdala en otro sitio.'), h('div', {}, h('a', { class: 'b', href: '/api/copia', download: '' }, 'Descargar copia'))),
-    h('div', {}, h('button', { class: 'b', onclick: (e) => intentar(async () => { await api('POST', 'salir'); G = null; puerta(); }, e.currentTarget) }, 'Cerrar sesión en este equipo'))));
+    h('div', {}, h('button', { class: 'b', onclick: (e) => intentar(async () => { await quitarAvisos(); await api('POST', 'salir'); G = null; puerta(); }, e.currentTarget) }, 'Cerrar sesión en este equipo'))));
 }
 puerta();

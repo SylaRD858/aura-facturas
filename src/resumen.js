@@ -16,7 +16,7 @@ module.exports = function resumen(db, { hoy, I, D, P, M }) {
     }
     for (const f of porCobrar()) if (f.vence && f.vence < hoy()) pon('cobrar', diasEntre(hoy(), f.vence), `Factura ${numero(f.numero)} vencida`, `${f.cliente}: ${D$(f.falta)}, desde el ${fecha(f.vence)}`, `#/factura/${f.id}`);
     for (const c of M.tocan()) pon('impresora', c.faltan ?? 0, `${c.impresora}: ${c.nombre}`, c.faltan !== null && c.faltan <= 0 ? (c.faltan ? cuando(c.faltan) : 'toca hoy') : 'toca por la cantidad de impresiones', '#/impresoras');
-    for (const a of I.bajos()) pon('stock', a.hay <= 0 ? -1 : 0, a.hay <= 0 ? `Se acabó: ${a.nombre}` : `Queda poco: ${a.nombre}`, a.hay < 0 ? `Se vendieron ${-a.hay} más de los que había anotados` : `Quedan ${a.hay} ${a.unidad || ''}`.trim(), `#/articulo/${a.id}`);
+    for (const a of I.bajos()) pon('stock', a.hay <= 0 ? -1 : 0, a.hay <= 0 ? `Se acabó: ${a.nombre}` : `Queda poco: ${a.nombre}`, a.hay < 0 ? `Se vendieron ${-a.hay} más de los que había anotados` : a.hay === 0 ? 'No queda ninguno' : `Quedan ${a.hay} ${a.unidad || ''}`.trim(), `#/articulo/${a.id}`);
     return l.sort((a, b) => a.orden - b.orden);
   }
   return {
