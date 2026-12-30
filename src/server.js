@@ -10,13 +10,20 @@ const { crear, ErrorUsuario, REF } = require('./facturas');
 const PUB = path.join(__dirname, '..', 'public');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json' };
 const DIAS = 90;
+// Dinero y propiedades: solo para quien tiene el permiso.
+const PRIVADO = new Set(['dinero', 'fijo', 'deuda', 'deudapago', 'guardado', 'guardadomov', 'propiedades', 'propiedad', 'alquiler', 'rentapago']);
 
-function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
+function crearServidor({ dir, codigoInicial = '', proxy = false, hoy, irA } = {}) {
   const db = abrir(dir);
-  const F = crear(db, hoy ? { hoy } : {});
+  const F = crear(db, hoy ? { hoy } : {}); const hoyEs = hoy || (() => new Date().toLocaleDateString('en-CA'));
+  const mal = (m, st) => { throw new ErrorUsuario(m, st); }; const { D, I } = F; const c = { hoy: hoyEs, dinero: D };
+  const P = require('./propiedades')(db, c); const M = require('./impresoras')(db, c); const R = require('./resumen')(db, { hoy: hoyEs, D, I, P, M }); const Avisos = require('./push')(db, { F, mal, ...(irA ? { ir: irA } : {}) });
+  const borrarDinero = (id) => D.borrar(id, { propiedades: P });
   // Facturas de los servicios mensuales: al arrancar y cada 10 minutos.
-  const tocar = () => { try { const n = F.generar(); if (n) console.log(`Mensualidades: ${n} facturas`); } catch (e) { console.error('mensualidades:', e); } };
-  tocar(); const reloj = setInterval(tocar, 10 * 60000); reloj.unref();
+  const tocar = () => { try { const n = F.generar(); if (n) console.log(`Mensualidades: ${n} facturas`); } catch (e) { console.error('mensualidades:', e); } try { P.generar(); } catch (e) { console.error('alquileres:', e); } };
+  // Un aviso al día en el teléfono, desde las 8, solo a quien tenga algo que atender.
+  const diario = () => { try { if (new Date().getHours() < 8 || F.ajuste('avisado') === hoyEs()) return; F.poner('avisado', hoyEs()); const l = db.prepare('SELECT id,finanzas FROM usuarios WHERE quitado=0').all().filter((u) => R.avisos(u).length).map((u) => u.id); if (l.length) Avisos.tocar(l); } catch (e) { console.error('avisos:', e); } };
+  tocar(); const reloj = setInterval(() => { tocar(); diario(); }, 10 * 60000); reloj.unref();
 
   // --- Acceso: cada persona con su usuario ---
   const q = (s) => db.prepare(s);
@@ -37,7 +44,7 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
     intentos.set(ipDe(req), { n: t && Date.now() < t.hasta ? t.n + 1 : 1, hasta: Date.now() + 15 * 60000 });
   }
   const galleta = (req) => /(?:^|;\s*)sesion=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
-  const quien = (req) => { const g = galleta(req); return g ? q('SELECT u.id,u.nombre,u.usuario,u.admin FROM sesiones s JOIN usuarios u ON u.id=s.usuario_id WHERE s.id=? AND s.vence>? AND u.quitado=0').get(sha(g), Date.now()) : undefined; };
+  const quien = (req) => { const g = galleta(req); return g ? q('SELECT u.id,u.nombre,u.usuario,u.admin,u.finanzas FROM sesiones s JOIN usuarios u ON u.id=s.usuario_id WHERE s.id=? AND s.vence>? AND u.quitado=0').get(sha(g), Date.now()) : undefined; };
   function abrirSesion(res, id) {
     const t = crypto.randomBytes(32).toString('base64url');
     q('DELETE FROM sesiones WHERE vence<?').run(Date.now());
@@ -50,7 +57,7 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
     const g = galleta(req), n = Date.now();
     if (q('UPDATE sesiones SET vence=? WHERE id=? AND vence<?').run(n + DIAS * 864e5, sha(g), n + (DIAS - 1) * 864e5).changes) ponerGalleta(res, g);
   }
-  const usuarios = () => q('SELECT id,nombre,usuario,admin FROM usuarios WHERE quitado=0 ORDER BY id').all().map((u) => ({ ...u, admin: !!u.admin }));
+  const usuarios = () => q('SELECT id,nombre,usuario,admin,finanzas FROM usuarios WHERE quitado=0 ORDER BY id').all().map((u) => ({ ...u, admin: !!u.admin, finanzas: !!u.finanzas }));
   async function guardarUsuario(id, d, admin = 0) {
     const nombre = String(d.nombre || '').trim().slice(0, 60); const usuario = norm(d.usuario).slice(0, 40);
     if (!nombre) throw new ErrorUsuario('Escribe el nombre.');
@@ -59,8 +66,9 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
     const otro = q('SELECT id,quitado FROM usuarios WHERE usuario=?').get(usuario);
     if (otro && otro.id !== id && !otro.quitado) throw new ErrorUsuario('Ya hay alguien con ese usuario.');
     if (otro && otro.id !== id) q("UPDATE usuarios SET usuario=usuario||'#'||id WHERE id=?").run(otro.id); // era de alguien quitado
-    if (!id) return Number(q('INSERT INTO usuarios(nombre,usuario,clave,admin) VALUES(?,?,?,?)').run(nombre, usuario, clave, admin).lastInsertRowid);
+    if (!id) return Number(q('INSERT INTO usuarios(nombre,usuario,clave,admin,finanzas) VALUES(?,?,?,?,?)').run(nombre, usuario, clave, admin, admin || d.finanzas ? 1 : 0).lastInsertRowid);
     if (!q('UPDATE usuarios SET nombre=?,usuario=?,clave=COALESCE(?,clave) WHERE id=? AND quitado=0').run(nombre, usuario, clave, id).changes) throw new ErrorUsuario('Ese usuario ya no existe.', 404);
+    if (d.finanzas !== undefined) q('UPDATE usuarios SET finanzas=? WHERE id=? AND admin=0').run(d.finanzas ? 1 : 0, id);
     return id;
   }
   const claveValida = (c) => { if (typeof c !== 'string' || c.length < 8 || c.length > 200) throw new ErrorUsuario('La clave debe tener al menos 8 caracteres.'); return c; };
@@ -162,8 +170,9 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
 
     m = /^([a-z]+)(?:\/(\d+))?(?:\/([a-z]+))?$/.exec(r);
     const id = m?.[2] ? +m[2] : 0;
+    if (m && PRIVADO.has(m[1]) && !yo.finanzas) throw new ErrorUsuario('Esa parte es privada. El administrador puede darte permiso.', 403);
     switch (m && `${M} ${m[1]}${id ? '/#' : ''}${m[3] ? `/${m[3]}` : ''}`) {
-      case 'GET datos': return json(res, { ...F.datos(), yo: { id: yo.id, nombre: yo.nombre, usuario: yo.usuario, admin: !!yo.admin }, usuarios: yo.admin ? usuarios() : [] });
+      case 'GET datos': return json(res, { ...F.datos(), yo: { id: yo.id, nombre: yo.nombre, usuario: yo.usuario, admin: !!yo.admin, finanzas: !!yo.finanzas }, usuarios: yo.admin ? usuarios() : [] });
       case 'POST usuario': soloAdmin(); await guardarUsuario(0, await cuerpo(req)); return json(res, usuarios());
       case 'PUT usuario/#': { soloAdmin(); const d = await cuerpo(req); await guardarUsuario(id, d); if (d.clave && id !== yo.id) q('DELETE FROM sesiones WHERE usuario_id=?').run(id); return json(res, usuarios()); }
       case 'DELETE usuario/#':
@@ -181,8 +190,8 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
       case 'GET negocio/#/logo': return logo(res, id);
       case 'PUT negocio/#/logo': return json(res, F.ponerLogo(id, await crudo(req, 6 * 1024 * 1024), u.searchParams.get('ancho'), u.searchParams.get('alto')));
       case 'DELETE negocio/#/logo': return json(res, F.quitarLogo(id));
-      case 'POST articulo': return json(res, F.guardarArticulo(0, await cuerpo(req)));
-      case 'PUT articulo/#': return json(res, F.guardarArticulo(id, await cuerpo(req)));
+      case 'POST articulo': return json(res, F.guardarArticulo(0, await cuerpo(req), yo.id));
+      case 'PUT articulo/#': return json(res, F.guardarArticulo(id, await cuerpo(req), yo.id));
       case 'DELETE articulo/#': return json(res, F.borrarArticulo(id));
       case 'GET facturas': return json(res, F.lista(Object.fromEntries(u.searchParams)));
       case 'POST factura': return json(res, F.crearFactura(await cuerpo(req), yo.id));
@@ -201,6 +210,62 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy } = {}) {
       case 'POST factura/#/cotizacion': return json(res, F.aCotizacion(id, yo.id));
       case 'POST factura/#/abono': return json(res, F.abonar(id, await cuerpo(req), yo.id));
       case 'POST factura/#/enlace': return json(res, F.enlace(id));
+
+      case 'GET inicio': return json(res, R.inicio(yo));
+      case 'GET cobrar': return json(res, R.cobrar(yo));
+      case 'GET articulo/#': return json(res, { ...I.articulo(id), historial: I.historial(id) });
+      case 'POST articulo/#/compra': { const d = await cuerpo(req); return json(res, I.comprar(id, d, yo.id)); }
+      case 'POST articulo/#/conteo': return json(res, I.contar(id, await cuerpo(req), yo.id));
+      case 'POST articulo/#/perdida': return json(res, I.perder(id, await cuerpo(req), yo.id));
+
+      case 'GET dinero': return json(res, D.ver(u.searchParams.get('mes')));
+      case 'POST dinero': return json(res, D.registrar(await cuerpo(req), yo.id));
+      case 'DELETE dinero/#': return json(res, borrarDinero(id));
+      case 'POST fijo': return json(res, D.guardarFijo(0, await cuerpo(req)));
+      case 'PUT fijo/#': return json(res, D.guardarFijo(id, await cuerpo(req)));
+      case 'DELETE fijo/#': return json(res, D.quitarFijo(id));
+      case 'POST fijo/#/pago': return json(res, D.pagarFijo(id, await cuerpo(req), yo.id));
+      case 'POST deuda': return json(res, D.guardarDeuda(0, await cuerpo(req), yo.id));
+      case 'PUT deuda/#': return json(res, D.guardarDeuda(id, await cuerpo(req), yo.id));
+      case 'DELETE deuda/#': return json(res, D.borrarDeuda(id));
+      case 'POST deuda/#/pago': return json(res, D.pagarDeuda(id, await cuerpo(req), yo.id));
+      case 'DELETE deudapago/#': return json(res, D.borrarPagoDeuda(id, borrarDinero));
+      case 'POST guardado': return json(res, D.guardarPersona(0, await cuerpo(req)));
+      case 'GET guardado/#': return json(res, D.persona(id));
+      case 'PUT guardado/#': return json(res, D.guardarPersona(id, await cuerpo(req)));
+      case 'DELETE guardado/#': return json(res, D.quitarPersona(id));
+      case 'POST guardado/#/mover': return json(res, D.moverGuardado(id, await cuerpo(req), yo.id));
+      case 'DELETE guardadomov/#': return json(res, D.borrarGuardado(id));
+
+      case 'GET propiedades': return json(res, P.lista());
+      case 'POST propiedad': return json(res, P.guardar(0, await cuerpo(req)));
+      case 'PUT propiedad/#': return json(res, P.guardar(id, await cuerpo(req)));
+      case 'DELETE propiedad/#': return json(res, P.quitar(id));
+      case 'GET propiedad/#/pagos': return json(res, P.pagos(id));
+      case 'POST propiedad/#/alquilar': return json(res, P.alquilar(id, await cuerpo(req)));
+      case 'PUT alquiler/#': return json(res, P.cambiar(id, await cuerpo(req)));
+      case 'POST alquiler/#/pago': return json(res, P.pagar(id, await cuerpo(req), yo.id));
+      case 'POST alquiler/#/terminar': return json(res, P.terminar(id));
+      case 'POST alquiler/#/perdonar': return json(res, P.perdonar(id));
+      case 'GET rentapago/#': return json(res, P.recibo(id));
+      case 'DELETE rentapago/#': return json(res, P.borrarPago(id, borrarDinero));
+
+      case 'GET impresoras': return json(res, M.lista());
+      case 'POST impresora': return json(res, M.guardar(0, await cuerpo(req)));
+      case 'PUT impresora/#': return json(res, M.guardar(id, await cuerpo(req)));
+      case 'DELETE impresora/#': return json(res, M.quitar(id));
+      case 'GET impresora/#/historial': return json(res, M.historial(id));
+      case 'POST impresora/#/contador': return json(res, M.contador(id, await cuerpo(req)));
+      case 'POST impresora/#/arreglo': return json(res, M.arreglo(id, await cuerpo(req), yo.id));
+      case 'POST impresora/#/cuidado': return json(res, M.agregarCuidado(id, await cuerpo(req)));
+      case 'PUT cuidado/#': return json(res, M.guardarCuidado(id, await cuerpo(req)));
+      case 'DELETE cuidado/#': return json(res, M.borrarCuidado(id));
+      case 'POST cuidado/#/hecho': return json(res, M.hecho(id, await cuerpo(req), yo.id));
+
+      case 'GET avisos': return json(res, { ...R.texto(yo), llave: Avisos.publica() });
+      case 'POST aviso': return json(res, Avisos.poner(yo.id, (await cuerpo(req, 4096)).endpoint, `${proxy ? 'https' : 'http'}://${req.headers.host}`));
+      case 'DELETE aviso': return json(res, Avisos.quitar(yo.id, (await cuerpo(req, 4096)).endpoint));
+      case 'POST avisoprueba': return json(res, { enviados: await Avisos.tocar([yo.id]) });
       default: throw new ErrorUsuario('No existe.', 404);
     }
   }

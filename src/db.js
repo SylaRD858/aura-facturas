@@ -27,6 +27,7 @@ function abrir(dir) {
     const copia = path.join(dir, 'antes-de-v2.db');
     if (!fs.existsSync(copia)) db.prepare('VACUUM INTO ?').run(copia);
   }
+  if (version === 2) { const copia = path.join(dir, 'antes-de-v3.db'); if (!fs.existsSync(copia)) db.prepare('VACUUM INTO ?').run(copia); }
   tx(db, () => {
     db.exec(`
       CREATE TABLE IF NOT EXISTS ajustes(clave TEXT PRIMARY KEY, valor TEXT);
@@ -70,7 +71,37 @@ function abrir(dir) {
     db.exec(`
       CREATE INDEX IF NOT EXISTS ix_facturas ON facturas(tipo, negocio_id, numero);
       CREATE INDEX IF NOT EXISTS ix_origen ON facturas(origen);
-      PRAGMA user_version=2;`);
+`);
+    // --- Versión 3: inventario, dinero, propiedades e impresoras ---
+    for (const [c, d] of [['lleva', 'INTEGER DEFAULT 0'], ['lleva_desde', 'INTEGER'], ['material', 'INTEGER DEFAULT 0'], ['minimo', 'REAL DEFAULT 0'], ['unidad', "TEXT DEFAULT ''"], ['costo', 'REAL DEFAULT 0']]) columna('articulos', c, d);
+    columna('usuarios', 'finanzas', 'INTEGER DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS movimientos(id INTEGER PRIMARY KEY, articulo_id INTEGER NOT NULL REFERENCES articulos(id), cant REAL NOT NULL, tipo TEXT NOT NULL, factura_id INTEGER, fecha TEXT NOT NULL, costo REAL DEFAULT 0, nota TEXT DEFAULT '', usuario_id INTEGER, creada INTEGER);
+      CREATE INDEX IF NOT EXISTS ix_mov_articulo ON movimientos(articulo_id, cant);
+      CREATE INDEX IF NOT EXISTS ix_mov_factura ON movimientos(factura_id);
+      CREATE TABLE IF NOT EXISTS receta(articulo_id INTEGER NOT NULL REFERENCES articulos(id), material_id INTEGER NOT NULL REFERENCES articulos(id), cant REAL NOT NULL, PRIMARY KEY(articulo_id, material_id));
+      CREATE TABLE IF NOT EXISTS dinero(id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, monto INTEGER NOT NULL, fecha TEXT NOT NULL, categoria TEXT DEFAULT '', concepto TEXT DEFAULT '', negocio_id INTEGER, origen TEXT DEFAULT '', origen_id INTEGER, antes TEXT, usuario_id INTEGER, creada INTEGER);
+      CREATE INDEX IF NOT EXISTS ix_dinero_fecha ON dinero(fecha);
+      CREATE INDEX IF NOT EXISTS ix_dinero_origen ON dinero(origen, origen_id);
+      CREATE TABLE IF NOT EXISTS fijos(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, monto INTEGER DEFAULT 0, categoria TEXT DEFAULT '', negocio_id INTEGER, cada TEXT NOT NULL, proximo TEXT NOT NULL, dia INTEGER NOT NULL, activo INTEGER DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS deudas(id INTEGER PRIMARY KEY, sentido TEXT NOT NULL, persona TEXT NOT NULL, concepto TEXT DEFAULT '', monto INTEGER NOT NULL, cuota INTEGER DEFAULT 0, cada TEXT, proximo TEXT, dia INTEGER, fecha TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS deuda_pagos(id INTEGER PRIMARY KEY, deuda_id INTEGER NOT NULL REFERENCES deudas(id), monto INTEGER NOT NULL, interes INTEGER DEFAULT 0, fecha TEXT NOT NULL, nota TEXT DEFAULT '');
+      CREATE TABLE IF NOT EXISTS guardado(id INTEGER PRIMARY KEY, persona TEXT NOT NULL, telefono TEXT DEFAULT '', nota TEXT DEFAULT '', quitado INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS guardado_movs(id INTEGER PRIMARY KEY, cuenta_id INTEGER NOT NULL REFERENCES guardado(id), monto INTEGER NOT NULL, fecha TEXT NOT NULL, nota TEXT DEFAULT '', usuario_id INTEGER, creada INTEGER);
+      CREATE TABLE IF NOT EXISTS propiedades(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, direccion TEXT DEFAULT '', nota TEXT DEFAULT '', quitado INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS alquileres(id INTEGER PRIMARY KEY, propiedad_id INTEGER NOT NULL REFERENCES propiedades(id), inquilino TEXT NOT NULL, telefono TEXT DEFAULT '', monto INTEGER NOT NULL, dia INTEGER NOT NULL, proximo TEXT NOT NULL, activo INTEGER DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS rentas(id INTEGER PRIMARY KEY, alquiler_id INTEGER NOT NULL REFERENCES alquileres(id), periodo TEXT NOT NULL, vence TEXT NOT NULL, monto INTEGER NOT NULL, pagado INTEGER DEFAULT 0, UNIQUE(alquiler_id, periodo));
+      CREATE TABLE IF NOT EXISTS renta_pagos(id INTEGER PRIMARY KEY, alquiler_id INTEGER NOT NULL REFERENCES alquileres(id), monto INTEGER NOT NULL, fecha TEXT NOT NULL, nota TEXT DEFAULT '', aplicado TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS impresoras(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, modelo TEXT DEFAULT '', clase TEXT DEFAULT '', conexion TEXT DEFAULT '', nota TEXT DEFAULT '', uso INTEGER DEFAULT 0, quitado INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS cuidados(id INTEGER PRIMARY KEY, impresora_id INTEGER NOT NULL REFERENCES impresoras(id), nombre TEXT NOT NULL, como TEXT DEFAULT '', dias INTEGER DEFAULT 0, uso INTEGER DEFAULT 0, ultimo TEXT NOT NULL, ultimo_uso INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS cuidados_hechos(id INTEGER PRIMARY KEY, impresora_id INTEGER NOT NULL REFERENCES impresoras(id), nombre TEXT NOT NULL, fecha TEXT NOT NULL, uso INTEGER, costo INTEGER DEFAULT 0, nota TEXT DEFAULT '', usuario_id INTEGER);`);
+    if (version < 3) {
+      // Los pagos de antes entran con la fecha en que se completaron, o la de la factura.
+      db.exec("INSERT INTO dinero(tipo,monto,fecha,categoria,negocio_id,origen,origen_id,usuario_id,creada) SELECT 'entro',abono,COALESCE(pagada,fecha),'Facturas',negocio_id,'factura',id,cambiada_por,cambiada FROM facturas WHERE tipo='factura' AND abono>0");
+      // Eucar y Helen ya usaban la app: conservan todo. Con más personas, solo el administrador y Helen.
+      db.exec("UPDATE usuarios SET finanzas=1 WHERE admin=1 OR lower(nombre) LIKE '%helen%' OR usuario LIKE '%helen%' OR (SELECT COUNT(*) FROM usuarios WHERE quitado=0)<=2");
+    }
+    db.exec('PRAGMA user_version=3;');
   });
   return db;
 }

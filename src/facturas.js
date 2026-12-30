@@ -4,14 +4,8 @@ const { tx, norm } = require('./db');
 const { calcular, estado, completar, numero, telefono, dinero, masMeses, diaDeCobro, lineaMes, nombreMes, sinMes } = require('../public/hoja');
 
 const REF = /^[\w-]{10,64}$/;
-class ErrorUsuario extends Error { constructor(m, st = 400) { super(m); this.estado = st; } }
-const mal = (m, st) => { throw new ErrorUsuario(m, st); };
-
-const texto = (v, max, renglones = 1) => String(v ?? '').replace(/\r/g, '').split('\n').slice(0, renglones).join('\n').trim().slice(0, max);
-const entero = (v, max = 1e12) => { const n = Math.round(Number(v)); return Number.isFinite(n) && Math.abs(n) <= max ? n : mal('Hay un monto que no es válido.'); };
-const dia = (v) => (/^\d{4}-\d\d-\d\d$/.test(v || '') && !Number.isNaN(Date.parse(v)) ? v : '');
+const { ErrorUsuario, mal, texto, entero, dia, uno, masDias } = require('./comun');
 const dia_ = dia;
-const uno = (v, ops) => (ops.includes(v) ? v : ops[0]);
 
 const CAMPOS = { nombre: 80, lema: 120, rnc: 30, telefono: 80, correo: 100, direccion: 200, redes: 120 };
 function datosNegocio(d) {
@@ -39,7 +33,7 @@ function datosFactura(d, tipo) {
   const lineas = (Array.isArray(d.lineas) ? d.lineas : []).slice(0, 300).map((l) => {
     const cant = Math.round(Number(l?.cant) * 1000) / 1000;
     if (!Number.isFinite(cant) || cant < 0 || cant > 1e7) mal('Hay una cantidad que no es válida.');
-    return { nombre: texto(l.nombre, 300), detalle: texto(l.detalle, 1000, 20), cant, precio: entero(l.precio) };
+    return { nombre: texto(l.nombre, 300), detalle: texto(l.detalle, 1000, 20), cant, precio: entero(l.precio), ...(Number.isSafeInteger(l.art) && l.art > 0 ? { art: l.art } : {}) };
   }).filter((l) => l.nombre || l.detalle || l.precio);
   if (!lineas.length) mal('Agrega al menos un artículo.');
   if (lineas.some((l) => !l.nombre)) mal('Hay un artículo sin nombre.');
@@ -57,8 +51,6 @@ function datosFactura(d, tipo) {
   return { f, abono, total: t.total };
 }
 
-const masDias = (f, n) => new Date(Date.parse(`${f}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-
 function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) {
   const q = (s) => db.prepare(s);
   const ajuste = (k) => q('SELECT valor FROM ajustes WHERE clave=?').get(k)?.valor;
@@ -66,6 +58,7 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
   const siguiente = (tipo) => +(ajuste(TIPO[tipo].clave) || 1);
   const numeros = () => ({ factura: siguiente('factura'), cotizacion: siguiente('cotizacion') });
   const general = () => datosDiseno(JSON.parse(ajuste('diseno') || '{}'));
+  const D = require('./dinero')(db, { hoy }); const I = require('./inventario')(db, { hoy, dinero: D });
   // La primera vez quedan puestos los negocios; teléfono, logo y lo demás se llenan en la app.
   if (!ajuste('iniciado')) {
     tx(db, () => {
@@ -75,6 +68,12 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
       poner('iniciado', 1);
     });
   }
+
+  // AuraSmart Solar tiene su propia app desde dic-2026: aquí queda en "Quitados", con sus facturas.
+  if (!ajuste('sin_smart')) tx(db, () => {
+    for (const n of q('SELECT id,datos FROM negocios WHERE quitado=0').all()) if (/aura\s*smart/.test(norm(JSON.parse(n.datos).nombre)) && !q('SELECT 1 FROM mensualidades WHERE negocio_id=?').get(n.id)) q('UPDATE negocios SET quitado=1 WHERE id=?').run(n.id);
+    poner('sin_smart', 1);
+  });
 
   const verNegocio = (r) => ({
     id: r.id, ...JSON.parse(r.datos), diseno: r.diseno ? datosDiseno(JSON.parse(r.diseno)) : null, quitado: !!r.quitado,
@@ -94,7 +93,7 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
   // Fecha en que quedó pagada completa; se borra si deja de estarlo.
   const anotarPago = (id) => q("UPDATE facturas SET pagada=CASE WHEN tipo='factura' AND total>0 AND abono>=total THEN COALESCE(pagada,?) END WHERE id=?").run(hoy(), id);
   const conQuien = (r) => ({ ...verFactura(r), creada: r.creada, creadaPor: nombreDe(r.creada_por), cambiadaPor: nombreDe(r.cambiada_por) });
-  const VC = 'id,nombre,telefono,rnc,correo,direccion'; const VA = 'id,nombre,detalle,precio,negocio_id AS negocio,mensual';
+  const VC = 'id,nombre,telefono,rnc,correo,direccion'; 
   // Al guardar un documento, el cliente y los artículos nuevos quedan guardados también.
   function recordar(f, negocioId, antes = []) {
     const c = f.cliente; const k = norm(c.nombre);
@@ -104,7 +103,8 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
       else q('INSERT INTO clientes(clave,nombre,telefono,rnc,correo,direccion) VALUES(?,?,?,?,?,?)').run(k, c.nombre, c.telefono, c.rnc, c.correo, c.direccion);
     }
     const hay = new Set([...q('SELECT nombre FROM articulos').all(), ...antes].map((x) => norm(x.nombre)));
-    for (const l of f.lineas) { const n = norm(l.nombre); if (!hay.has(n) && !hay.has(norm(sinMes(l.nombre)))) { hay.add(n); q('INSERT INTO articulos(nombre,detalle,precio,negocio_id) VALUES(?,?,?,?)').run(l.nombre, l.detalle, Math.max(0, l.precio), negocioId); } }
+    const B = I.buscador();
+    for (const l of f.lineas) { const n = norm(l.nombre); if (B.de(l)) continue; if (!hay.has(n) && !hay.has(norm(sinMes(l.nombre)))) { hay.add(n); q('INSERT INTO articulos(nombre,detalle,precio,negocio_id) VALUES(?,?,?,?)').run(l.nombre, l.detalle, Math.max(0, l.precio), negocioId); } }
   }
   const ahora = (antes = 0) => Math.max(Date.now(), antes + 1);
   const buscable = (num, f) => norm([numero(num), num, f.cliente.nombre, f.cliente.telefono, f.cliente.telefono.replace(/\D/g, ''), f.cliente.rnc, ...f.lineas.map((l) => l.nombre)].join(' '));
@@ -112,7 +112,7 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
   function insertar({ tipo, ref, f, abono, total, n, u, origen = null }) {
     const num = siguiente(tipo); const t = ahora();
     const id = Number(q('INSERT INTO facturas(tipo,numero,ref,negocio_id,fecha,datos,buscar,total,abono,cambiada,creada,creada_por,cambiada_por,origen) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(tipo, num, ref, n, f.fecha, JSON.stringify(f), buscable(num, f), total, abono, t, t, u, u, origen).lastInsertRowid);
-    poner(TIPO[tipo].clave, num + 1); anotarPago(id); return id;
+    poner(TIPO[tipo].clave, num + 1); anotarPago(id); const r = fila(id); I.sincronizar(r); if (tipo === 'factura') D.cobro(r, 0, abono, { fecha: f.fecha, u }); return id;
   }
 
   // --- Servicios mensuales ---
@@ -170,9 +170,9 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
   const porServicio = (l = []) => [...new Set(l.map((x) => x.id))].map((id) => ({ id, meses: l.filter((x) => x.id === id) }));
 
   return {
-    ErrorUsuario, generar, ajuste, poner, negocio,
+    ErrorUsuario, generar, ajuste, poner, negocio, D, I,
     datos: () => ({
-      negocios: q(`SELECT ${COLS} FROM negocios ORDER BY id`).all().map(verNegocio), articulos: q(`SELECT ${VA} FROM articulos ORDER BY nombre COLLATE NOCASE`).all(),
+      negocios: q(`SELECT ${COLS} FROM negocios ORDER BY id`).all().map(verNegocio), articulos: I.lista(),
       clientes: q(`SELECT ${VC} FROM clientes ORDER BY clave`).all(), mensualidades: verMensualidades(), diseno: general(), siguiente: numeros(),
     }),
     guardarNegocio(id, d) {
@@ -225,13 +225,8 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
     },
     borrador(ref) { const r = q('SELECT * FROM borradores WHERE ref=?').get(ref); return r ? { ...JSON.parse(r.datos), ref, tipo: r.tipo } : mal('Eso ya se guardó o se borró en otro equipo.', 404); },
     borrarBorrador(ref) { q('DELETE FROM borradores WHERE ref=?').run(ref); return {}; },
-    guardarArticulo(id, d) {
-      const nombre = texto(d.nombre, 300) || mal('Escribe el nombre del artículo.');
-      const v = [nombre, texto(d.detalle, 1000, 20), Math.max(0, entero(d.precio || 0)), d.negocio ? negocio(d.negocio).id : null, d.mensual ? 1 : 0];
-      if (id) { if (!q('UPDATE articulos SET nombre=?,detalle=?,precio=?,negocio_id=?,mensual=? WHERE id=?').run(...v, +id).changes) mal('Ese artículo ya no existe.', 404); } else id = q('INSERT INTO articulos(nombre,detalle,precio,negocio_id,mensual) VALUES(?,?,?,?,?)').run(...v).lastInsertRowid;
-      return q(`SELECT ${VA} FROM articulos WHERE id=?`).get(+Number(id));
-    },
-    borrarArticulo(id) { const n = q('SELECT COUNT(*) n FROM mensualidades WHERE articulo_id=?').get(+id).n; if (n) mal(`Este servicio se le cobra cada mes a ${n} ${n === 1 ? 'cliente' : 'clientes'}. Quítaselo primero en Mensualidades.`); q('DELETE FROM articulos WHERE id=?').run(+id); return {}; },
+    guardarArticulo(id, d, u) { if (d.negocio) negocio(d.negocio); return I.guardar(id, d, u); },
+    borrarArticulo: (id) => I.borrar(id),
 
     lista({ tipo, q: busca = '', negocio: neg, estado: est, desde = 0 }) {
       tipo = tipoDe(tipo); const w = ['tipo=?']; const a = [tipo];
@@ -274,7 +269,9 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
         if (+d.cambiada !== r.cambiada) mal(`${esta} se cambió en otro equipo. Ábrela otra vez para ver lo último.`, 409);
         const n = negocio(d.negocio).id; const antes = JSON.parse(r.datos); if (antes.mensual) Object.assign(f, { mensual: antes.mensual, sola: antes.sola });
         q('UPDATE facturas SET negocio_id=?,fecha=?,datos=?,buscar=?,total=?,abono=?,cambiada=?,cambiada_por=? WHERE id=?').run(n, f.fecha, JSON.stringify(f), buscable(r.numero, f), total, abono, ahora(r.cambiada), u, r.id);
-        recordar(f, n, JSON.parse(r.datos).lineas); anotarPago(r.id);
+        recordar(f, n, antes.lineas); anotarPago(r.id); const x = fila(id);
+        if (JSON.stringify([f.fecha, f.lineas]) !== JSON.stringify([antes.fecha, antes.lineas])) I.sincronizar(x);
+        if (r.tipo === 'factura') D.cobro(x, r.abono, abono, { u });
         return verFactura(fila(id));
       });
     },
@@ -283,7 +280,7 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
         const r = fila(id); if (r.tipo !== 'factura') mal('Los pagos van en la factura.'); if (r.anulada) mal('Esta factura está anulada.');
         const abono = Math.max(0, entero(d.abono)); if (abono > r.total) mal('El pago es mayor que el total de la factura.');
         if (+d.cambiada !== r.cambiada) mal('Esta factura se cambió en otro equipo. Ábrela otra vez para ver lo último.', 409);
-        q('UPDATE facturas SET abono=?,cambiada=?,cambiada_por=? WHERE id=?').run(abono, ahora(r.cambiada), u, r.id); anotarPago(r.id); return verFactura(fila(id));
+        q('UPDATE facturas SET abono=?,cambiada=?,cambiada_por=? WHERE id=?').run(abono, ahora(r.cambiada), u, r.id); anotarPago(r.id); D.cobro(r, r.abono, abono, { u }); return verFactura(fila(id));
       });
     },
     // Para cuando se hizo factura y era cotización.
@@ -294,7 +291,7 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
         const num = siguiente('cotizacion'); const f = JSON.parse(r.datos);
         f.vence ||= new Date(Date.parse(`${f.fecha}T12:00:00Z`) + 15 * 864e5).toISOString().slice(0, 10);
         q("UPDATE facturas SET tipo='cotizacion',numero=?,datos=?,buscar=?,cambiada=?,cambiada_por=? WHERE id=?").run(num, JSON.stringify(f), buscable(num, f), ahora(r.cambiada), u, r.id);
-        poner(TIPO.cotizacion.clave, num + 1); if (siguiente('factura') === r.numero + 1) poner(TIPO.factura.clave, r.numero);
+        poner(TIPO.cotizacion.clave, num + 1); if (siguiente('factura') === r.numero + 1) poner(TIPO.factura.clave, r.numero); I.sincronizar(fila(id));
         return verFactura(fila(id));
       });
     },
@@ -346,13 +343,13 @@ function crear(db, { hoy = () => new Date().toLocaleDateString('en-CA') } = {}) 
         const r = fila(id);
         if (!si && r.origen) { const h = facturaDe(r.origen); if (h && h.id !== r.id) mal(`Su cotización ya tiene otra factura: la ${numero(h.numero)}.`, 409); }
         if (!!r.anulada !== !!si) { if (si) soltarMeses(r); else tomarMeses(r); }
-        q('UPDATE facturas SET anulada=?,cambiada=?,cambiada_por=? WHERE id=?').run(si ? 1 : 0, ahora(r.cambiada), u, r.id); return verFactura(fila(id));
+        q('UPDATE facturas SET anulada=?,cambiada=?,cambiada_por=? WHERE id=?').run(si ? 1 : 0, ahora(r.cambiada), u, r.id); if (!!r.anulada !== !!si) I.sincronizar(fila(id)); return verFactura(fila(id));
       });
     },
     borrarFactura(id) {
       return tx(db, () => {
         const r = fila(id); if (!r.anulada) mal('Primero hay que anularla.');
-        q('DELETE FROM facturas WHERE id=?').run(r.id);
+        q('DELETE FROM facturas WHERE id=?').run(r.id); q("DELETE FROM dinero WHERE origen='factura' AND origen_id=?").run(r.id);
         q('UPDATE facturas SET origen=NULL WHERE origen=?').run(r.id);
         if (siguiente(r.tipo) === r.numero + 1) poner(TIPO[r.tipo].clave, r.numero); // era la última: el número se vuelve a usar
         return { siguiente: numeros() };
