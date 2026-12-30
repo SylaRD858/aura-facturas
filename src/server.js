@@ -11,7 +11,7 @@ const PUB = path.join(__dirname, '..', 'public');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json' };
 const DIAS = 90;
 // Dinero y propiedades: solo para quien tiene el permiso.
-const PRIVADO = new Set(['dinero', 'fijo', 'deuda', 'deudapago', 'guardado', 'guardadomov', 'propiedades', 'propiedad', 'alquiler', 'rentapago']);
+const PRIVADO = new Set(['dinero', 'fijo', 'deuda', 'deudapago', 'guardado', 'guardadomov', 'propiedades', 'propiedad', 'alquiler', 'rentapago', 'cargo']);
 
 function crearServidor({ dir, codigoInicial = '', proxy = false, hoy, irA } = {}) {
   const db = abrir(dir);
@@ -237,15 +237,18 @@ function crearServidor({ dir, codigoInicial = '', proxy = false, hoy, irA } = {}
       case 'POST guardado/#/mover': return json(res, D.moverGuardado(id, await cuerpo(req), yo.id));
       case 'DELETE guardadomov/#': return json(res, D.borrarGuardado(id));
 
-      case 'GET propiedades': return json(res, P.lista());
+      case 'GET propiedades': return json(res, { lista: P.lista(), mes: P.mes() });
+      case 'GET propiedad/#': return json(res, P.ver(id));
+      case 'POST alquiler/#/cargo': return json(res, P.cargo(id, await cuerpo(req)));
+      case 'DELETE cargo/#': return json(res, P.borrarCargo(id));
       case 'POST propiedad': return json(res, P.guardar(0, await cuerpo(req)));
       case 'PUT propiedad/#': return json(res, P.guardar(id, await cuerpo(req)));
       case 'DELETE propiedad/#': return json(res, P.quitar(id));
-      case 'GET propiedad/#/pagos': return json(res, P.pagos(id));
       case 'POST propiedad/#/alquilar': return json(res, P.alquilar(id, await cuerpo(req)));
       case 'PUT alquiler/#': return json(res, P.cambiar(id, await cuerpo(req)));
       case 'POST alquiler/#/pago': return json(res, P.pagar(id, await cuerpo(req), yo.id));
       case 'POST alquiler/#/terminar': return json(res, P.terminar(id));
+      case 'POST alquiler/#/devolver': return json(res, P.devolver(id));
       case 'POST alquiler/#/perdonar': return json(res, P.perdonar(id));
       case 'GET rentapago/#': return json(res, P.recibo(id));
       case 'DELETE rentapago/#': return json(res, P.borrarPago(id, borrarDinero));

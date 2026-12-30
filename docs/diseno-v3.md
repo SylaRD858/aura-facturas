@@ -10,7 +10,7 @@
 - **Fijos:** semanal, quincenal (15 y 30), mensual, trimestral, anual o una sola vez. Al pagar se anota el gasto y pasa a la próxima fecha.
 - **Deudas:** "debo" y "me deben". De cada pago se puede decir cuánto fue interés; eso no baja la deuda.
 - **Dinero guardado:** una cuenta por persona. Nunca se suma con el dinero propio y no se puede sacar más de lo que hay.
-- **Propiedades:** un inquilino a la vez. Cada mes sale su cobro; el pago cubre primero lo más viejo y lo que sobra adelanta meses.
+- **Propiedades:** un inquilino a la vez. Cada mes sale su cobro; el pago cubre primero lo más viejo y lo que sobra adelanta meses. Luz, agua o mora se cobran como cargos aparte. El depósito se anota pero no es ingreso, y sigue a la vista hasta devolverlo. Cada propiedad muestra lo cobrado, lo gastado y lo que dejó en el año.
 - **Impresoras:** cuidados por días o por uso (contador), con historial. El monitoreo va después, cuando se sepan los modelos.
 - **Privacidad:** dinero y propiedades solo los ve quien tenga el permiso; el servidor lo exige. Un usuario nuevo no lo tiene.
 - **Avisos:** uno al día, a partir de las 8 a. m., solo si hay algo. El aviso viaja vacío; el texto se pide con la sesión.

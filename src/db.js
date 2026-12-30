@@ -80,7 +80,7 @@ function abrir(dir) {
       CREATE INDEX IF NOT EXISTS ix_mov_articulo ON movimientos(articulo_id, cant);
       CREATE INDEX IF NOT EXISTS ix_mov_factura ON movimientos(factura_id);
       CREATE TABLE IF NOT EXISTS receta(articulo_id INTEGER NOT NULL REFERENCES articulos(id), material_id INTEGER NOT NULL REFERENCES articulos(id), cant REAL NOT NULL, PRIMARY KEY(articulo_id, material_id));
-      CREATE TABLE IF NOT EXISTS dinero(id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, monto INTEGER NOT NULL, fecha TEXT NOT NULL, categoria TEXT DEFAULT '', concepto TEXT DEFAULT '', negocio_id INTEGER, origen TEXT DEFAULT '', origen_id INTEGER, antes TEXT, usuario_id INTEGER, creada INTEGER);
+      CREATE TABLE IF NOT EXISTS dinero(id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, monto INTEGER NOT NULL, fecha TEXT NOT NULL, categoria TEXT DEFAULT '', concepto TEXT DEFAULT '', negocio_id INTEGER, origen TEXT DEFAULT '', origen_id INTEGER, antes TEXT, propiedad_id INTEGER, usuario_id INTEGER, creada INTEGER);
       CREATE INDEX IF NOT EXISTS ix_dinero_fecha ON dinero(fecha);
       CREATE INDEX IF NOT EXISTS ix_dinero_origen ON dinero(origen, origen_id);
       CREATE TABLE IF NOT EXISTS fijos(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, monto INTEGER DEFAULT 0, categoria TEXT DEFAULT '', negocio_id INTEGER, cada TEXT NOT NULL, proximo TEXT NOT NULL, dia INTEGER NOT NULL, activo INTEGER DEFAULT 1);
@@ -89,8 +89,9 @@ function abrir(dir) {
       CREATE TABLE IF NOT EXISTS guardado(id INTEGER PRIMARY KEY, persona TEXT NOT NULL, telefono TEXT DEFAULT '', nota TEXT DEFAULT '', quitado INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS guardado_movs(id INTEGER PRIMARY KEY, cuenta_id INTEGER NOT NULL REFERENCES guardado(id), monto INTEGER NOT NULL, fecha TEXT NOT NULL, nota TEXT DEFAULT '', usuario_id INTEGER, creada INTEGER);
       CREATE TABLE IF NOT EXISTS propiedades(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, direccion TEXT DEFAULT '', nota TEXT DEFAULT '', quitado INTEGER DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS alquileres(id INTEGER PRIMARY KEY, propiedad_id INTEGER NOT NULL REFERENCES propiedades(id), inquilino TEXT NOT NULL, telefono TEXT DEFAULT '', monto INTEGER NOT NULL, dia INTEGER NOT NULL, proximo TEXT NOT NULL, activo INTEGER DEFAULT 1);
-      CREATE TABLE IF NOT EXISTS rentas(id INTEGER PRIMARY KEY, alquiler_id INTEGER NOT NULL REFERENCES alquileres(id), periodo TEXT NOT NULL, vence TEXT NOT NULL, monto INTEGER NOT NULL, pagado INTEGER DEFAULT 0, UNIQUE(alquiler_id, periodo));
+      CREATE TABLE IF NOT EXISTS alquileres(id INTEGER PRIMARY KEY, propiedad_id INTEGER NOT NULL REFERENCES propiedades(id), inquilino TEXT NOT NULL, telefono TEXT DEFAULT '', monto INTEGER NOT NULL, dia INTEGER NOT NULL, proximo TEXT NOT NULL, deposito INTEGER DEFAULT 0, activo INTEGER DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS rentas(id INTEGER PRIMARY KEY, alquiler_id INTEGER NOT NULL REFERENCES alquileres(id), periodo TEXT NOT NULL, vence TEXT NOT NULL, monto INTEGER NOT NULL, pagado INTEGER DEFAULT 0, concepto TEXT DEFAULT '');
+      CREATE UNIQUE INDEX IF NOT EXISTS ix_rentas_mes ON rentas(alquiler_id, periodo) WHERE concepto='';
       CREATE TABLE IF NOT EXISTS renta_pagos(id INTEGER PRIMARY KEY, alquiler_id INTEGER NOT NULL REFERENCES alquileres(id), monto INTEGER NOT NULL, fecha TEXT NOT NULL, nota TEXT DEFAULT '', aplicado TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS impresoras(id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, modelo TEXT DEFAULT '', clase TEXT DEFAULT '', conexion TEXT DEFAULT '', nota TEXT DEFAULT '', uso INTEGER DEFAULT 0, quitado INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS cuidados(id INTEGER PRIMARY KEY, impresora_id INTEGER NOT NULL REFERENCES impresoras(id), nombre TEXT NOT NULL, como TEXT DEFAULT '', dias INTEGER DEFAULT 0, uso INTEGER DEFAULT 0, ultimo TEXT NOT NULL, ultimo_uso INTEGER DEFAULT 0);

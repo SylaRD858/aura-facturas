@@ -8,7 +8,7 @@ module.exports = function dinero(db, { hoy }) {
   const q = (s) => db.prepare(s); const id_ = (r) => Number(r.lastInsertRowid);
   const VIVO = "NOT (origen='factura' AND origen_id IN (SELECT id FROM facturas WHERE anulada=1))";
   const fecha = (v) => { const f = dia(v) || hoy(); return f > hoy() ? mal('La fecha no puede ser de un día que no ha llegado.') : f; };
-  const anotar = (x) => id_(q('INSERT INTO dinero(tipo,monto,fecha,categoria,concepto,negocio_id,origen,origen_id,antes,usuario_id,creada) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(x.tipo, x.monto, x.fecha || hoy(), x.categoria || '', x.concepto || '', x.negocio || null, x.origen || '', x.origenId || null, x.antes || null, x.u || null, Date.now()));
+  const anotar = (x) => id_(q('INSERT INTO dinero(tipo,monto,fecha,categoria,concepto,negocio_id,origen,origen_id,antes,propiedad_id,usuario_id,creada) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(x.tipo, x.monto, x.fecha || hoy(), x.categoria || '', x.concepto || '', x.negocio || null, x.origen || '', x.origenId || null, x.antes || null, x.propiedad || null, x.u || null, Date.now()));
   const fijo = (id) => q('SELECT * FROM fijos WHERE id=?').get(+id || 0) || mal('Ese gasto fijo ya no existe.', 404);
   const deuda = (id) => q('SELECT * FROM deudas WHERE id=?').get(+id || 0) || mal('Esa deuda ya no existe.', 404);
   const cuenta = (id) => q('SELECT * FROM guardado WHERE id=? AND quitado=0').get(+id || 0) || mal('Esa persona ya no está.', 404);
@@ -26,13 +26,13 @@ module.exports = function dinero(db, { hoy }) {
       return { mes: p, ...mes(p), categorias: CATEGORIAS,
         porCategoria: q(`SELECT categoria,SUM(monto) monto FROM dinero WHERE tipo='salio' AND substr(fecha,1,7)=? GROUP BY categoria ORDER BY 2 DESC`).all(p).map((x) => ({ ...x })),
         movimientos: q(`SELECT d.id,d.tipo,d.monto,d.fecha,d.categoria,d.concepto,d.negocio_id AS negocio,d.origen,d.origen_id AS origenId,u.nombre AS quien FROM dinero d LEFT JOIN usuarios u ON u.id=d.usuario_id WHERE substr(d.fecha,1,7)=? AND ${VIVO} ORDER BY d.fecha DESC,d.id DESC LIMIT 1000`).all(p).map((x) => ({ ...x })),
-        fijos: fijos(), deudas: deudas(), guardado: guardado() };
+        fijos: fijos(), deudas: deudas(), guardado: guardado(), propiedades: q('SELECT id,nombre FROM propiedades WHERE quitado=0 ORDER BY nombre COLLATE NOCASE').all().map((x) => ({ ...x })) };
     },
     // Lo que se cobró de una factura: la diferencia con lo que ya tenía pagado.
     cobro(f, antes, ahora, o = {}) { if (ahora !== antes) anotar({ tipo: 'entro', monto: ahora - antes, fecha: o.fecha && o.fecha < hoy() ? o.fecha : hoy(), categoria: 'Facturas', concepto: o.concepto || '', negocio: f.negocio_id, origen: 'factura', origenId: f.id, u: o.u }); },
     registrar(d, u) {
       const tipo = uno(d.tipo, ['salio', 'entro']); const categoria = texto(d.categoria, 60) || (tipo === 'salio' ? 'Otros' : 'Otros ingresos');
-      return { id: anotar({ tipo, monto: monto(d.monto), fecha: fecha(d.fecha), categoria, concepto: texto(d.concepto, 200), negocio: +d.negocio && q('SELECT 1 FROM negocios WHERE id=?').get(+d.negocio) ? +d.negocio : null, u }) };
+      return { id: anotar({ tipo, monto: monto(d.monto), fecha: fecha(d.fecha), categoria, concepto: texto(d.concepto, 200), negocio: +d.negocio && q('SELECT 1 FROM negocios WHERE id=?').get(+d.negocio) ? +d.negocio : null, propiedad: tipo === 'salio' && q('SELECT 1 FROM propiedades WHERE id=?').get(+d.propiedad || 0) ? +d.propiedad : null, u }) };
     },
     // Borrar un pago lo deshace también donde se hizo.
     borrar(id, { propiedades } = {}) {
