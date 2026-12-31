@@ -11,14 +11,16 @@ const enlaceWa = (tel, msj) => `https://wa.me/${waDe(tel)}?text=${encodeURICompo
 
 async function verInicio() {
   const d = await api('GET', 'inicio'); const fin = G.yo.finanzas; const deben = d.facturas + (d.alquileres || 0) + (d.medeben || 0);
-  const boton = (clase, t, sub, fn) => h('button', { class: `gr ${clase}`, onclick: fn }, h('b', {}, t), h('span', {}, sub));
+  const boton = (clase, ic, t, sub, fn) => h('button', { class: `gr ${clase}`, onclick: fn }, ico(ic), h('b', {}, t), h('span', {}, sub));
   const num = (t, v, hr, clase) => h('a', { class: `num ${clase || ''}`, href: hr }, h('span', {}, t), h('b', { class: 'cifra' }, dinero(v)));
-  const todos = h('div', { class: 'reg' }); const pinta = (n) => todos.replaceChildren(...d.avisos.slice(0, n).map((a) => h('a', { class: `av ${a.clase}`, href: a.url }, h('b', {}, a.titulo), h('span', { class: 'sub' }, a.sub))), ...(d.avisos.length > n ? [h('button', { class: 'av mas', onclick: () => pinta(999) }, `Ver ${d.avisos.length - n} más`)] : [])); pinta(6);
-  marco('inicio', h('main', { class: 'pag' }, h('h1', {}, `Hola, ${G.yo.nombre.split(' ')[0]}`),
-    h('div', { class: 'grandes' }, boton('v', 'Vendí', 'Venta rápida, con su factura', vendi), boton('c', 'Cobré', 'Alguien me pagó', cobre), fin && boton('g', 'Gasté', 'Compra, pago o gasto', gaste), fin && boton('d', 'Dinero guardado', 'Me dieron o se llevaron', guardarle)),
-    h('div', { class: 'linea' }, h('a', { class: 'b', href: '#/nueva' }, 'Hacer factura'), h('a', { class: 'b', href: '#/cotizar' }, 'Hacer cotización')),
-    h('section', { class: 'sin' }, h('h2', {}, 'Para atender'), d.avisos.length ? todos : h('p', { class: 'reg nada' }, 'Todo al día. Aquí salen los pagos que vencen, quien está atrasado, lo que se acaba y los cuidados de las impresoras.')),
-    fin ? h('section', { class: 'sin' }, h('h2', {}, `Cómo va ${Hoja.nombreMes(hoy().slice(0, 7))}`), h('div', { class: 'nums' }, num('Entró', d.entro, '#/dinero', 'bien'), num('Salió', d.salio, '#/dinero'), num('Te deben', deben, '#/dinero/mecobrar'), num('Debes', d.debo, '#/dinero/deudas')), d.guardado > 0 && h('a', { class: 'num ajeno', href: '#/dinero/guardado' }, h('span', {}, 'Guardado de otras personas. No es dinero tuyo.'), h('b', { class: 'cifra' }, dinero(d.guardado)))) : h('div', { class: 'nums' }, num('Facturas por cobrar', deben, '#/facturas'))));
+  const todos = h('div', { class: 'reg' }); const pinta = (n) => todos.replaceChildren(...d.avisos.slice(0, n).map((a) => h('a', { class: `av con ${a.clase}`, href: a.url }, ico(a.clase, 'r'), h('span', { class: 'crece' }, h('b', {}, a.titulo), h('span', { class: 'sub' }, a.sub)))), ...(d.avisos.length > n ? [h('button', { class: 'av mas', onclick: () => pinta(999) }, `Ver ${d.avisos.length - n} más`)] : [])); pinta(5);
+  const mayor = Math.max(d.entro || 0, d.salio || 0, 1); const lado = (t, v, c) => h('a', { href: '#/dinero', class: c }, h('span', {}, t), h('b', { class: 'cifra' }, dinero(v)), h('i', { class: 'riel' }, h('i', { style: `width:${v > 0 ? Math.max(3, v / mayor * 100) : 0}%` })));
+  marco('inicio', h('div', { class: 'casa' }, h('header', { class: 'tapa' }, h('div', { class: 'dentro' }, h('h1', {}, `Hola, ${G.yo.nombre.split(' ')[0]}`), fin && h('p', {}, `Así va ${Hoja.nombreMes(hoy().slice(0, 7))}`), fin && h('div', { class: 'mes' }, lado('Entró', d.entro, 'e'), lado('Salió', d.salio, 's')))),
+    h('main', { class: 'pag' },
+      h('div', { class: 'grandes' }, boton('v', 'vendi', 'Vendí', 'Venta rápida', vendi), boton('c', 'cobre', 'Cobré', 'Alguien me pagó', cobre), fin && boton('g', 'gaste', 'Gasté', 'Compra o pago', gaste), fin && boton('d', 'guardado', 'Guardado', 'Dinero de otros', guardarle)),
+      h('div', { class: 'linea par-b' }, h('a', { class: 'b', href: '#/nueva' }, ico('factura'), 'Hacer factura'), h('a', { class: 'b', href: '#/cotizar' }, ico('cotizacion'), 'Hacer cotización')),
+      h('section', { class: 'sin' }, h('h2', { class: 'linea' }, 'Para atender', d.avisos.length > 0 && h('span', { class: 'cuenta' }, d.avisos.length)), d.avisos.length ? todos : h('div', { class: 'reg av con listo' }, ico('listo', 'r'), h('span', { class: 'crece' }, h('b', {}, 'Todo al día'), h('span', { class: 'sub' }, 'Aquí salen los pagos que vencen, quien está atrasado, lo que se acaba y las impresoras.')))),
+      h('div', { class: 'nums' }, num(fin ? 'Te deben' : 'Facturas por cobrar', deben, fin ? '#/dinero/mecobrar' : '#/facturas'), fin && num('Debes', d.debo, '#/dinero/deudas'), fin && d.guardado > 0 && num('Guardado de otros', d.guardado, '#/dinero/guardado', 'ajeno')))));
 }
 
 function vendi() {

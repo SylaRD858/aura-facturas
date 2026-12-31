@@ -138,15 +138,15 @@ async function entrar() {
 const CREAR = () => [h('a', { href: '#/cotizar', class: 'b' }, 'Hacer cotización'), h('a', { href: '#/nueva', class: 'b am' }, 'Hacer factura')];
 function marco(actual, contenido, editando) {
   const fin = G.yo.finanzas; const tel = ['inicio', 'factura', 'articulos', fin ? 'dinero' : 'clientes'];
-  const a = (hr, txt, k, c) => h('a', { href: hr, class: c || (tel.includes(k) ? '' : 'no-tel'), 'aria-current': k === actual || (k === 'mas' && !tel.includes(actual) && (matchMedia('(max-width:700px)').matches || ['mensualidades', 'negocios', 'ajustes'].includes(actual))) ? 'page' : null }, txt);
+  const a = (hr, txt, k, c) => h('a', { href: hr, class: c || (tel.includes(k) ? '' : 'no-tel'), 'aria-current': k === actual || (k === 'mas' && !tel.includes(actual) && (matchMedia('(max-width:700px)').matches || ['mensualidades', 'negocios', 'ajustes'].includes(actual))) ? 'page' : null }, ico(k), h('span', {}, txt));
   app.replaceChildren(h('div', { class: `marco ${editando ? 'editando' : ''}` },
     h('nav', { class: 'barra' }, h('img', { src: '/logo.svg', alt: '' }), a('#/', 'Inicio', 'inicio'), a('#/facturas', 'Facturas', 'factura'), a('#/cotizaciones', 'Cotizaciones', 'cotizacion'), a('#/clientes', 'Clientes', 'clientes'), a('#/articulos', 'Inventario', 'articulos'), fin && a('#/dinero', 'Dinero', 'dinero'), fin && a('#/propiedades', 'Propiedades', 'propiedades'), a('#/impresoras', 'Impresoras', 'impresoras'), a('#/mas', 'Más', 'mas', 'mas-n')),
     contenido));
   scrollTo(0, 0);
 }
 function verMas() {
-  const l = [['cotizaciones', 'Cotizaciones', 'Las que hiciste y las que ya son factura'], ['clientes', 'Clientes', 'Teléfonos y facturas de cada uno'], G.yo.finanzas && ['propiedades', 'Propiedades', 'Alquileres, atrasos y recibos'], ['impresoras', 'Impresoras y equipos', 'Mantenimiento e historial'], ['mensualidades', 'Mensualidades', 'Servicios que se facturan solos cada mes'], ['negocios', 'Negocios y diseño', 'Datos, logo y cómo sale la factura'], ['ajustes', 'Ajustes', 'Avisos, usuarios, clave y copia']].filter(Boolean);
-  marco('mas', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Más'), h('div', { class: 'reg' }, l.map(([k, t, x]) => h('a', { class: 'f uno', href: `#/${k}` }, h('span', {}, h('b', {}, t), h('span', { class: 'sub' }, x)))))));
+  const l = [['cotizacion', 'Cotizaciones', 'Las que hiciste y las que ya son factura'], ['clientes', 'Clientes', 'Teléfonos y facturas de cada uno'], G.yo.finanzas && ['propiedades', 'Propiedades', 'Alquileres, atrasos y recibos'], ['impresoras', 'Impresoras y equipos', 'Mantenimiento e historial'], ['mensualidades', 'Mensualidades', 'Servicios que se facturan solos cada mes'], ['negocios', 'Negocios y diseño', 'Datos, logo y cómo sale la factura'], ['ajustes', 'Ajustes', 'Avisos, usuarios, clave y copia']].filter(Boolean);
+  marco('mas', h('main', { class: 'pag estrecha' }, h('h1', {}, 'Más'), h('div', { class: 'reg' }, l.map(([k, t, x]) => h('a', { class: 'f con-ico', href: `#/${k === 'cotizacion' ? 'cotizaciones' : k}` }, ico(k, `r ${k}`), h('span', {}, h('b', {}, t), h('span', { class: 'sub' }, x)))))));
 }
 let rutaActual = '';
 function ruta() {
